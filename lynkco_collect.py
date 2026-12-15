@@ -15,7 +15,7 @@
    - 认证: AUTHORIZATION: <RS256 JWT> (支持 /user/auth/refresh/token 及 UAA OAuth2 access-code 自动换票)
 
 依赖:
-    pip install cryptography   (仅 AES-128-CBC VIN 加密需要；若无密码学库也可仅用 --no-crypto 运行只采 UAA)
+    pip install cryptography requests   (可选；无第三方库时自动回退至标准库 urllib 与内置纯 Python AES-128-CBC)
 
 常见用法:
     # 1. 从已 root 且已登录的无线 ADB 设备同步会话并立即采集一次
@@ -24,13 +24,17 @@
     # 2. 使用已保存的 .lynkco_session.json 采集（自动刷新过期 token 并换取 GRIC JWT）
     python lynkco_collect.py
 
-    # 3. 定时循环采集（每 300 秒一次，写入 JSON + 追加 CSV 指标记录）
+    # 3. 一键幂等执行全套每日任务（安全签到 + 分享热爱 + 领地伙伴打卡 + 免费领券）
+    python lynkco_collect.py --daily
+
+    # 4. 定时循环采集（每 300 秒一次，写入 JSON + 追加 CSV 指标记录）
     python lynkco_collect.py --loop --interval 300
 
-    # 4. 手动导入 UAA token / refreshToken 后采集
+    # 5. 手动导入 UAA token / refreshToken 或导出青龙面板变量格式
     python lynkco_collect.py --token "bearer..." --refresh-token "bearer..."
+    python lynkco_collect.py --export-ql
 
-    # 5. 离线自检签名与 AES 算法（不发送网络请求）
+    # 6. 离线自检签名与 AES 算法（不发送网络请求）
     python lynkco_collect.py --selftest
 """
 
@@ -91,6 +95,8 @@ GRIC_SIGN_VERSION = "2.1"
 GRIC_APP_SECRET = b"e70024ed24bda3cbd4a6295ed3fac5aa"
 GRIC_AES_KEY = b"2cd8bafdd1c4789a"
 GRIC_AES_IV = b"765a61ce8a29a2e1"
+LOGIN_PWD_AES_KEY = b"db2139561c9fe068"
+LOGIN_PWD_AES_IV = b"db2139561c9fe068"
 
 GRIC_TO_BE_SIGNED_HEADERS = frozenset({
     "x-app-id",
@@ -136,15 +142,102 @@ def _decode_jwt_payload(token: str) -> dict[str, Any]:
         return {}
 
 
+_AES_SBOX = (
+    0x63, 0x7C, 0x77, 0x7B, 0xF2, 0x6B, 0x6F, 0xC5, 0x30, 0x01, 0x67, 0x2B, 0xFE, 0xD7, 0xAB, 0x76,
+    0xCA, 0x82, 0xC9, 0x7D, 0xFA, 0x59, 0x47, 0xF0, 0xAD, 0xD4, 0xA2, 0xAF, 0x9C, 0xA4, 0x72, 0xC0,
+    0xB7, 0xFD, 0x93, 0x26, 0x36, 0x3F, 0xF7, 0xCC, 0x34, 0xA5, 0xE5, 0xF1, 0x71, 0xD8, 0x31, 0x15,
+    0x04, 0xC7, 0x23, 0xC3, 0x18, 0x96, 0x05, 0x9A, 0x07, 0x12, 0x80, 0xE2, 0xEB, 0x27, 0xB2, 0x75,
+    0x09, 0x83, 0x2C, 0x1A, 0x1B, 0x6E, 0x5A, 0xA0, 0x52, 0x3B, 0xD6, 0xB3, 0x29, 0xE3, 0x2F, 0x84,
+    0x53, 0xD1, 0x00, 0xED, 0x20, 0xFC, 0xB1, 0x5B, 0x6A, 0xCB, 0xBE, 0x39, 0x4A, 0x4C, 0x58, 0xCF,
+    0xD0, 0xEF, 0xAA, 0xFB, 0x43, 0x4D, 0x33, 0x85, 0x45, 0xF9, 0x02, 0x7F, 0x50, 0x3C, 0x9F, 0xA8,
+    0x51, 0xA3, 0x40, 0x8F, 0x92, 0x9D, 0x38, 0xF5, 0xBC, 0xB6, 0xDA, 0x21, 0x10, 0xFF, 0xF3, 0xD2,
+    0xCD, 0x0C, 0x13, 0xEC, 0x5F, 0x97, 0x44, 0x17, 0xC4, 0xA7, 0x7E, 0x3D, 0x64, 0x5D, 0x19, 0x73,
+    0x60, 0x81, 0x4F, 0xDC, 0x22, 0x2A, 0x90, 0x88, 0x46, 0xEE, 0xB8, 0x14, 0xDE, 0x5E, 0x0B, 0xDB,
+    0xE0, 0x32, 0x3A, 0x0A, 0x49, 0x06, 0x24, 0x5C, 0xC2, 0xD3, 0xAC, 0x62, 0x91, 0x95, 0xE4, 0x79,
+    0xE7, 0xC8, 0x37, 0x6D, 0x8D, 0xD5, 0x4E, 0xA9, 0x6C, 0x56, 0xF4, 0xEA, 0x65, 0x7A, 0xAE, 0x08,
+    0xBA, 0x78, 0x25, 0x2E, 0x1C, 0xA6, 0xB4, 0xC6, 0xE8, 0xDD, 0x74, 0x1F, 0x4B, 0xBD, 0x8B, 0x8A,
+    0x70, 0x3E, 0xB5, 0x66, 0x48, 0x03, 0xF6, 0x0E, 0x61, 0x35, 0x57, 0xB9, 0x86, 0xC1, 0x1D, 0x9E,
+    0xE1, 0xF8, 0x98, 0x11, 0x69, 0xD9, 0x8E, 0x94, 0x9B, 0x1E, 0x87, 0xE9, 0xCE, 0x55, 0x28, 0xDF,
+    0x8C, 0xA1, 0x89, 0x0D, 0xBF, 0xE6, 0x42, 0x68, 0x41, 0x99, 0x2D, 0x0F, 0xB0, 0x54, 0xBB, 0x16,
+)
+_AES_RCON = (0x01, 0x02, 0x04, 0x08, 0x10, 0x20, 0x40, 0x80, 0x1B, 0x36)
+
+
+def _xtime(a: int) -> int:
+    return ((a << 1) ^ 0x1B) & 0xFF if (a & 0x80) else (a << 1)
+
+
+def _pure_aes128_cbc_encrypt(data: bytes, key: bytes, iv: bytes) -> bytes:
+    w = [list(key[i : i + 4]) for i in range(0, 16, 4)]
+    for i in range(4, 44):
+        temp = list(w[i - 1])
+        if i % 4 == 0:
+            temp = [_AES_SBOX[temp[1]] ^ _AES_RCON[i // 4 - 1], _AES_SBOX[temp[2]], _AES_SBOX[temp[3]], _AES_SBOX[temp[0]]]
+        w.append([w[i - 4][j] ^ temp[j] for j in range(4)])
+    rks = [sum(w[r * 4 : (r + 1) * 4], []) for r in range(11)]
+
+    pad_len = 16 - (len(data) % 16)
+    padded = data + bytes([pad_len]) * pad_len
+    prev = iv
+    out = bytearray()
+    for off in range(0, len(padded), 16):
+        s = [padded[off + i] ^ prev[i] ^ rks[0][i] for i in range(16)]
+        for r in range(1, 11):
+            s = [_AES_SBOX[b] for b in s]
+            s = [
+                s[0], s[5], s[10], s[15],
+                s[4], s[9], s[14], s[3],
+                s[8], s[13], s[2], s[7],
+                s[12], s[1], s[6], s[11],
+            ]
+            if r < 10:
+                nxt = [0] * 16
+                for c in range(4):
+                    idx = c * 4
+                    a0, a1, a2, a3 = s[idx], s[idx + 1], s[idx + 2], s[idx + 3]
+                    t = a0 ^ a1 ^ a2 ^ a3
+                    nxt[idx] = a0 ^ t ^ _xtime(a0 ^ a1)
+                    nxt[idx + 1] = a1 ^ t ^ _xtime(a1 ^ a2)
+                    nxt[idx + 2] = a2 ^ t ^ _xtime(a2 ^ a3)
+                    nxt[idx + 3] = a3 ^ t ^ _xtime(a3 ^ a0)
+                s = nxt
+            rk = rks[r]
+            s = [s[i] ^ rk[i] for i in range(16)]
+        blk = bytes(s)
+        out.extend(blk)
+        prev = blk
+    return bytes(out)
+
+
+def _aes128_cbc_encrypt(data: bytes, key: bytes, iv: bytes) -> bytes:
+    try:
+        from cryptography.hazmat.primitives import padding as sym_pad
+        from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
+
+        padder = sym_pad.PKCS7(128).padder()
+        padded = padder.update(data) + padder.finalize()
+        enc = Cipher(algorithms.AES(key), modes.CBC(iv)).encryptor()
+        return enc.update(padded) + enc.finalize()
+    except Exception:
+        pass
+    try:
+        from Crypto.Cipher import AES as _PyCryptoAES  # type: ignore
+
+        pad_len = 16 - (len(data) % 16)
+        padded = data + bytes([pad_len]) * pad_len
+        return _PyCryptoAES.new(key, _PyCryptoAES.MODE_CBC, iv).encrypt(padded)
+    except Exception:
+        return _pure_aes128_cbc_encrypt(data, key, iv)
+
+
 def aes_encrypt_vin(vin: str) -> str:
     """Encrypt VIN using GRIC WhiteBox AES-128-CBC (PKCS7 padding) + Base64."""
-    from cryptography.hazmat.primitives import padding as sym_pad
-    from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
+    return base64.b64encode(_aes128_cbc_encrypt(vin.encode("utf-8"), GRIC_AES_KEY, GRIC_AES_IV)).decode("ascii")
 
-    padder = sym_pad.PKCS7(128).padder()
-    padded = padder.update(vin.encode("utf-8")) + padder.finalize()
-    enc = Cipher(algorithms.AES(GRIC_AES_KEY), modes.CBC(GRIC_AES_IV)).encryptor()
-    return base64.b64encode(enc.update(padded) + enc.finalize()).decode("ascii")
+
+def encrypt_login_password(plain_password: str) -> str:
+    """Encrypt login password matching APK com.lynkco.user.utils.AesCrypto (lower hex)."""
+    return _aes128_cbc_encrypt(plain_password.encode("utf-8"), LOGIN_PWD_AES_KEY, LOGIN_PWD_AES_IV).hex()
 
 
 try:
@@ -240,6 +333,23 @@ class LynkCoSession:
     def save(self, path: Path) -> None:
         self.ensure_device_ids()
         path.write_text(json.dumps(asdict(self), ensure_ascii=False, indent=2), encoding="utf-8")
+        try:
+            os.chmod(path, 0o600)
+        except Exception:
+            pass
+
+    def format_ql_export(self, fmt: str = "json", remark: str = "") -> str:
+        self.ensure_device_ids()
+        if fmt == "hash":
+            parts = [self.uaa_token, self.uaa_refresh_token, self.uaa_device_id]
+            if remark:
+                parts.append(remark)
+            return "#".join(parts)
+        data = asdict(self)
+        data.pop("extra", None)
+        if remark:
+            data["remark"] = remark
+        return json.dumps(data, ensure_ascii=False, separators=(",", ":"))
 
 
 # ======================== UAA Signer & Client ========================
@@ -489,6 +599,22 @@ class UAAClient:
             extra_headers={"use_security": "true"},
         )
 
+    def supplement_sign(self, date_val: str | int) -> dict[str, Any]:
+        """消耗补签卡对指定日期补签（原生 203760416 签名；支持 YYYY-MM-DD 或毫秒时间戳）。"""
+        if isinstance(date_val, str):
+            d = dt.date.fromisoformat(date_val.strip())
+            local_tz = dt.datetime.now().astimezone().tzinfo
+            date_ms = int(dt.datetime(d.year, d.month, d.day, 0, 0, 0, tzinfo=local_tz).timestamp() * 1000)
+        else:
+            date_ms = int(date_val)
+        return self.native_request(
+            HOST_API_GW_TOC,
+            "POST",
+            "/up/api/v1/user/sign/supplementSign",
+            body={"date": date_ms},
+            extra_headers={"use_security": "true"},
+        )
+
     def refresh_uaa_token(self) -> bool:
         if not self.session.uaa_refresh_token:
             return False
@@ -590,7 +716,63 @@ class UAAClient:
             self.session.uaa_expire_at = int(dto.get("expireAt") or 0)
             self.session.uaa_refresh_expire_at = int(dto.get("refreshExpireAt") or 0)
             self.session.account_id = str(uinfo.get("id") or "")
+            if self.session.account_id:
+                try:
+                    self.bind_device()
+                except Exception:
+                    pass
         return res
+
+    def login_password(
+        self, mobile: str, plain_password: str, challenge_lot_number: str, device_model: str = "24122RKC7C"
+    ) -> dict[str, Any]:
+        self.session.ensure_device_ids()
+        qs = urllib.parse.urlencode({
+            "username": mobile.strip(),
+            "password": encrypt_login_password(plain_password),
+            "challenge": challenge_lot_number.strip(),
+            "appVersion": "4.3.1",
+            "hardwareDeviceId": self.session.uaa_device_id[:16],
+            "deviceType": "ANDROID",
+            "deviceId": self.session.uaa_device_id,
+            "deviceModel": device_model,
+        })
+        res = self.request(
+            HOST_APP_SERVICES,
+            "POST",
+            f"/auth/login/sliding/login?{qs}",
+            body={},
+            extra_headers={"certifyId": ""},
+            include_token=False,
+        )
+        data = res.get("data") if isinstance(res.get("data"), dict) else {}
+        dto = data.get("centerTokenDto") or {}
+        uinfo = data.get("centerUserInfoDto") or {}
+        if res.get("code") == "success" and dto.get("token"):
+            self.session.uaa_token = dto["token"]
+            self.session.uaa_refresh_token = dto.get("refreshToken", "")
+            self.session.uaa_expire_at = int(dto.get("expireAt") or 0)
+            self.session.uaa_refresh_expire_at = int(dto.get("refreshExpireAt") or 0)
+            self.session.account_id = str(uinfo.get("id") or "")
+            if self.session.account_id:
+                try:
+                    self.bind_device()
+                except Exception:
+                    pass
+        return res
+
+    def bind_device(self) -> dict[str, Any]:
+        self.session.ensure_device_ids()
+        return self.request(
+            HOST_APP_SERVICES,
+            "POST",
+            "/auth/device/bind",
+            body={
+                "accountId": self.session.account_id,
+                "device": self.session.uaa_device_id,
+                "deviceType": "Android",
+            },
+        )
 
     def get_oauth_access_code(self) -> str:
         res = self.request(HOST_APP_SERVICES, "GET", "/auth/oauth2/access-code?scope=openid&state=vehiclenet")
@@ -1003,6 +1185,112 @@ class UAAClient:
             return int(disp.get("buttonType") or 0) == 1 and bool(disp.get("buttonEnabled"))
         return bool(st.get("flagOfGet")) and int(st.get("countOfGet") or 0) > 0 and bool(item.get("realReceFlag"))
 
+    def get_task_status_map(self) -> dict[str, bool]:
+        status_map: dict[str, bool] = {}
+        for resp in (self.get_energy_tasks(), self.get_point_tasks()):
+            cats = (resp.get("data") or {}).get("catalogueList") if isinstance(resp.get("data"), dict) else None
+            if not isinstance(cats, list):
+                continue
+            for cat in cats:
+                for t in cat.get("taskList") or []:
+                    name = str(t.get("taskName") or "").strip()
+                    done = int(t.get("taskStatus") or 0) == 1
+                    if name:
+                        status_map[name] = status_map.get(name, False) or done
+        return status_map
+
+    @classmethod
+    def resolve_comment_pool(cls, raw_text: str = "", comment_file: Path | None = None) -> list[str]:
+        parts: list[str] = []
+        if comment_file and comment_file.exists():
+            parts.append(comment_file.read_text(encoding="utf-8"))
+        if raw_text and raw_text.strip() and raw_text.strip().lower() != "auto":
+            parts.append(raw_text)
+        lines: list[str] = []
+        for p in parts:
+            for row in p.splitlines():
+                for seg in row.split("||"):
+                    s = seg.strip()
+                    if s:
+                        lines.append(s)
+        return lines or list(cls.DEFAULT_COMMENT_POOL)
+
+    def run_daily_tasks(
+        self,
+        enable_sign: bool = True,
+        enable_share: bool = True,
+        enable_comment: bool = False,
+        comment_pool: list[str] | None = None,
+        enable_partner: bool = True,
+        partner_id: str | None = None,
+        enable_coupons: bool = True,
+        dry_run: bool = False,
+    ) -> dict[str, Any]:
+        """一键幂等执行全套每日任务（签到 + 分享热爱 + 可选评论 + 领地伙伴打卡 + 免费领券）。"""
+        summary: dict[str, Any] = {}
+        if enable_sign:
+            sday = self.request(HOST_API_GW_TOC, "GET", "/up/api/v1/user/sign/day/info")
+            sdata = sday.get("data") if isinstance(sday.get("data"), dict) else {}
+            if int(sdata.get("signStatus") or 0) == 1:
+                summary["sign"] = {"status": "skipped", "message": f"今日 ({sdata.get('date', '')}) 已签到"}
+            elif dry_run:
+                summary["sign"] = {"status": "skipped", "message": "[dry-run] 今日尚未签到，模拟跳过"}
+            else:
+                res = self.sign_in_secured()
+                ok = str(res.get("code")) in ("200", "success") or res.get("success") is True
+                summary["sign"] = {"status": "ok" if ok else "failed", "response": res}
+
+        tmap = self.get_task_status_map() if (enable_share or enable_comment or enable_partner) else {}
+
+        if enable_share:
+            if any("分享热爱" in k and v for k, v in tmap.items()):
+                summary["share"] = {"status": "skipped", "message": "今日「分享热爱」已完成"}
+            elif dry_run:
+                summary["share"] = {"status": "skipped", "message": "[dry-run] 模拟跳过分享热爱"}
+            else:
+                out = self.auto_share_article()
+                rep_ok = (out.get("report_type_99") or {}).get("code") == "success"
+                view_ok = (out.get("share_view_reporting") or {}).get("code") == "success"
+                summary["share"] = {"status": "ok" if (rep_ok and view_ok) else "failed", "detail": out}
+
+        if enable_comment:
+            if any("评论" in k and v for k, v in tmap.items()):
+                summary["comment"] = {"status": "skipped", "message": "今日评论任务已完成"}
+            elif dry_run:
+                summary["comment"] = {"status": "skipped", "message": "[dry-run] 模拟跳过随机文章评论"}
+            else:
+                text = random.choice(comment_pool or list(self.DEFAULT_COMMENT_POOL))
+                out = self.auto_comment_article(text)
+                code_str = str((out.get("response") or {}).get("code") or "")
+                st = "ok" if code_str == "success" else ("warn" if "validate" in code_str else "failed")
+                summary["comment"] = {"status": st, "detail": out}
+
+        if enable_partner:
+            if any("领地" in k and "打卡" in k and v for k, v in tmap.items()):
+                summary["partner_clockin"] = {"status": "skipped", "message": "今日「打卡领地伙伴」已完成"}
+            elif dry_run:
+                summary["partner_clockin"] = {"status": "skipped", "message": "[dry-run] 模拟跳过领地伙伴打卡"}
+            else:
+                try:
+                    out = self.auto_partner_clockin(partner_id or None)
+                    resp = out.get("response") or {}
+                    code_str = str(resp.get("code") or "")
+                    if code_str in ("success", "200") or resp.get("success"):
+                        st = "ok"
+                    elif "validate" in code_str:
+                        st = "warn"
+                    else:
+                        st = "failed"
+                    summary["partner_clockin"] = {"status": st, "detail": out}
+                except Exception as exc:
+                    summary["partner_clockin"] = {"status": "skipped", "message": str(exc)}
+
+        if enable_coupons:
+            out = self.auto_pull_free_coupons(dry_run=dry_run)
+            summary["coupons"] = {"status": "ok" if out.get("claimed_count") else "skipped", "detail": out}
+
+        return summary
+
     def auto_pull_free_coupons(self, dry_run: bool = False) -> dict[str, Any]:
         items = self.fetch_all_center_coupons()
         eligible: list[dict[str, Any]] = []
@@ -1316,6 +1604,7 @@ def collect_all(
     gric: GRICClient,
     include_capabilities: bool = False,
     do_sign: bool = False,
+    include_gric: bool = True,
 ) -> dict[str, Any]:
     now = dt.datetime.now()
     collected_at = now.isoformat(timespec="seconds")
@@ -1353,14 +1642,17 @@ def collect_all(
     col_energy = uaa.request(HOST_API_GW_TOC, "GET", "/up/api/v1/user/collection/detail/energy")
     col_point = uaa.request(HOST_API_GW_TOC, "GET", "/up/api/v1/user/collection/detail/point")
 
-    # 3. Ensure GRIC session valid & collect vehicle cloud APIs
-    gric.ensure_gric_token()
-    fav_resp = gric.request(
-        "GET",
-        f"{GRIC_HOST_AUTH}/ms-vehicle-core/api/v1.0/vehicle/favorite-vehicles",
-    )
-    vehicles_raw = fav_resp.get("data") if isinstance(fav_resp.get("data"), list) else []
+    # 3. Ensure GRIC session valid & collect vehicle cloud APIs (optional when --no-gric)
     vehicles_collected: list[dict[str, Any]] = []
+    if include_gric:
+        gric.ensure_gric_token()
+        fav_resp = gric.request(
+            "GET",
+            f"{GRIC_HOST_AUTH}/ms-vehicle-core/api/v1.0/vehicle/favorite-vehicles",
+        )
+        vehicles_raw = fav_resp.get("data") if isinstance(fav_resp.get("data"), list) else []
+    else:
+        vehicles_raw = []
 
     for v in vehicles_raw:
         vin = v.get("vin")
@@ -1588,10 +1880,16 @@ def print_summary(result: dict[str, Any]) -> None:
 
 
 def run_selftest() -> int:
-    # 1. Verify AES-128-CBC VIN encryption
+    # 1. Verify AES-128-CBC VIN encryption (both primary and pure-Python fallback) + password encryption
     got_vin = aes_encrypt_vin("L6T00000000000001")
+    pure_vin = base64.b64encode(_pure_aes128_cbc_encrypt(b"L6T00000000000001", GRIC_AES_KEY, GRIC_AES_IV)).decode("ascii")
     exp_vin = "1pcfFzcUzGo/mjRlOuwYNhiWV+rO5JqoRqmf1o+YNYc="
     assert got_vin == exp_vin, f"AES VIN mismatch: {got_vin} != {exp_vin}"
+    assert pure_vin == exp_vin, f"Pure-Python AES VIN mismatch: {pure_vin} != {exp_vin}"
+
+    pwd_hex = encrypt_login_password("TestPwd123")
+    assert len(pwd_hex) == 32 and all(ch in "0123456789abcdef" for ch in pwd_hex)
+    assert pwd_hex == _pure_aes128_cbc_encrypt(b"TestPwd123", LOGIN_PWD_AES_KEY, LOGIN_PWD_AES_IV).hex()
 
     # 2. Verify GRIC v2.1 POST signature
     sample_headers = {
@@ -1679,7 +1977,12 @@ def run_selftest() -> int:
     ])
     assert [a["id"] for a in valid_arts] == ["2128813715481563136", "2129620379755556864"]
 
-    print("SELFTEST PASS: AES-128-CBC VIN + GRIC v2.1 HMAC-SHA256 + UAA H5/Native(203760416) + SIGN_IN + Task/Coupon APIs 全部通过。")
+    # 8. Verify comment pool resolution & QingLong export format
+    assert UAAClient.resolve_comment_pool("句子A||句子B\n句子C") == ["句子A", "句子B", "句子C"]
+    tmp_s = LynkCoSession(uaa_token="bearer-1", uaa_refresh_token="ref-1", uaa_device_id="dev-1")
+    assert tmp_s.format_ql_export("hash", "主号") == "bearer-1#ref-1#dev-1#主号"
+
+    print("SELFTEST PASS: AES-128-CBC(含纯Python兜底) + AesCrypto密码加密 + GRIC v2.1 + UAA H5/Native(203760416) + SIGN_IN + Task/Coupon/QL导出 全部通过。")
     return 0
 
 
@@ -1712,6 +2015,11 @@ def main() -> int:
     parser.add_argument("--refresh-token", default="", help="手动指定 UAA refreshToken")
     parser.add_argument("--login", default="", help="通过手机号 + Geetest v4 参数交互登录")
     parser.add_argument("--do-sign", action="store_true", help="若今日未签到则顺带执行一次签到")
+    parser.add_argument("--supplement", default="", help="消耗补签卡对指定日期补签（格式 YYYY-MM-DD）")
+    parser.add_argument("--daily", action="store_true", help="一键幂等执行全套每日任务（签到+分享热爱+打卡+免费领券）")
+    parser.add_argument("--with-comment", action="store_true", help="配合 --daily 开启随机文章自动评论")
+    parser.add_argument("--comment-file", type=Path, default=None, help="自定义评论池文本文件路径（每行一条）")
+    parser.add_argument("--dry-run", action="store_true", help="配合 --daily / --pull-coupons 仅预览不写操作")
     parser.add_argument("--list-tasks", action="store_true", help="查询并打印账号能量体与积分任务清单")
     parser.add_argument("--do-share", action="store_true", help="自动执行文章分享+被浏览上报（完成分享热爱任务）")
     parser.add_argument("--do-comment", default="", help="自动对指定/随机文章发表一条评论（传 auto 则随机选预设文案）")
@@ -1720,6 +2028,10 @@ def main() -> int:
     parser.add_argument("--partner-id", default="", help="指定领地伙伴门店 hbId（留空自动筛选可用门店）")
     parser.add_argument("--list-coupons", action="store_true", help="拉取并打印领券中心全部在架优惠券及可领状态")
     parser.add_argument("--pull-coupons", action="store_true", help="一键扫描领券中心并自动领取全部符合条件的免费优惠券")
+    parser.add_argument("--export-ql", action="store_true", help="将当前会话导出为青龙面板 LYNKCO_ACCOUNTS 环境变量格式")
+    parser.add_argument("--ql-format", choices=("json", "hash"), default="json", help="青龙导出格式（默认 json）")
+    parser.add_argument("--remark", default="", help="配合 --export-ql 指定账号备注名")
+    parser.add_argument("--no-gric", "--no-crypto", dest="no_gric", action="store_true", help="跳过 GRIC 车况接口，仅采集 UAA 个人与签到数据")
     parser.add_argument("--include-capabilities", action="store_true", help="同时采集车辆完整能力集")
     parser.add_argument("--loop", action="store_true", help="开启循环定时采集")
     parser.add_argument("--interval", type=int, default=300, help="循环采集间隔秒数 (默认 300)")
@@ -1732,6 +2044,23 @@ def main() -> int:
         return run_selftest()
 
     session = LynkCoSession.load(args.session)
+    # 环境变量回退（便于定时脚本与无会话文件环境）
+    if not session.uaa_token and os.environ.get("LYNKCO_SESSION", "").strip():
+        try:
+            env_obj = json.loads(os.environ["LYNKCO_SESSION"].strip())
+            if isinstance(env_obj, dict):
+                for k in LynkCoSession.__dataclass_fields__:
+                    if k in env_obj and env_obj[k] not in (None, ""):
+                        setattr(session, k, env_obj[k])
+        except Exception:
+            pass
+    if not session.uaa_token and os.environ.get("LYNKCO_TOKEN", "").strip():
+        session.uaa_token = os.environ["LYNKCO_TOKEN"].strip()
+    if not session.uaa_refresh_token and os.environ.get("LYNKCO_REFRESH_TOKEN", "").strip():
+        session.uaa_refresh_token = os.environ["LYNKCO_REFRESH_TOKEN"].strip()
+    if os.environ.get("LYNKCO_DEVICE_ID", "").strip():
+        session.uaa_device_id = os.environ["LYNKCO_DEVICE_ID"].strip()
+
     if args.token:
         session.uaa_token = args.token.strip()
     if args.refresh_token:
@@ -1743,6 +2072,13 @@ def main() -> int:
             print("ADB 同步完成:", json.dumps(synced, ensure_ascii=False))
         session.save(args.session)
 
+    if args.export_ql:
+        if not session.uaa_token and not session.uaa_refresh_token:
+            print("当前会话为空，无法导出青龙变量。", file=sys.stderr)
+            return 2
+        print(session.format_ql_export(fmt=args.ql_format, remark=args.remark))
+        return 0
+
     uaa = UAAClient(session, debug=args.debug)
     gric = GRICClient(session, uaa, debug=args.debug)
 
@@ -1750,13 +2086,49 @@ def main() -> int:
         interactive_login(uaa, args.login)
         session.save(args.session)
 
-    if args.list_tasks or args.do_share or args.do_comment or args.do_partner_clockin or args.list_coupons or args.pull_coupons:
+    if (
+        args.daily
+        or args.supplement
+        or args.list_tasks
+        or args.do_share
+        or args.do_comment
+        or args.do_partner_clockin
+        or args.list_coupons
+        or args.pull_coupons
+    ):
         uaa.ensure_uaa_token()
+        if args.daily:
+            pool = uaa.resolve_comment_pool(args.do_comment, args.comment_file)
+            daily_out = uaa.run_daily_tasks(
+                enable_sign=True,
+                enable_share=True,
+                enable_comment=bool(args.with_comment or args.do_comment),
+                comment_pool=pool,
+                enable_partner=True,
+                partner_id=args.partner_id or None,
+                enable_coupons=True,
+                dry_run=args.dry_run,
+            )
+            print(json.dumps(daily_out, ensure_ascii=False, indent=2))
+            session.save(args.session)
+            return 0
+        if args.do_sign:
+            sday = uaa.request(HOST_API_GW_TOC, "GET", "/up/api/v1/user/sign/day/info")
+            if isinstance(sday.get("data"), dict) and sday["data"].get("signStatus") == 1:
+                print("今日已签到，幂等跳过。")
+            else:
+                sign_out = uaa.sign_in_secured()
+                print("安全签到结果:", json.dumps(sign_out, ensure_ascii=False, indent=2))
+        if args.supplement:
+            sup_out = uaa.supplement_sign(args.supplement)
+            print("补签结果:", json.dumps(sup_out, ensure_ascii=False, indent=2))
         if args.do_share:
             share_out = uaa.auto_share_article(args.target_id or None)
             print("自动分享结果:", json.dumps(share_out, ensure_ascii=False, indent=2))
         if args.do_comment:
-            cmt_out = uaa.auto_comment_article(args.do_comment, args.target_id or None)
+            pool = uaa.resolve_comment_pool(args.do_comment, args.comment_file)
+            chosen_cmt = random.choice(pool) if (args.do_comment.strip().lower() == "auto" or args.comment_file) else args.do_comment
+            cmt_out = uaa.auto_comment_article(chosen_cmt, args.target_id or None)
             print("自动评论结果:", json.dumps(cmt_out, ensure_ascii=False, indent=2))
         if args.do_partner_clockin:
             ck_out = uaa.auto_partner_clockin(args.partner_id or None)
@@ -1775,7 +2147,7 @@ def main() -> int:
                     f"({item.get('couponTypeName')} | 额度={item.get('showInterestsDesc')} | 余={disp.get('remainCount', st.get('countOfGet'))})"
                 )
         if args.pull_coupons:
-            pull_out = uaa.auto_pull_free_coupons(dry_run=False)
+            pull_out = uaa.auto_pull_free_coupons(dry_run=args.dry_run)
             print("一键拉取免费优惠券结果:", json.dumps(pull_out, ensure_ascii=False, indent=2))
         if args.list_tasks:
             for label, resp in [("能量体任务", uaa.get_energy_tasks()), ("Co积分任务", uaa.get_point_tasks())]:
@@ -1796,6 +2168,7 @@ def main() -> int:
             gric=gric,
             include_capabilities=args.include_capabilities,
             do_sign=args.do_sign,
+            include_gric=not args.no_gric,
         )
         session.save(args.session)
         latest_json, hist_json, csv_path = save_outputs(result, args.out_dir)

@@ -1,6 +1,8 @@
 # Sensitive sessions, credentials & captured personal data
 .lynkco_session.json
 .lynkco_token
+.lynkco_ql_state.json
+.lynkco_ql_state.json.tmp.*
 collected_data/
 *.har
 *.env
