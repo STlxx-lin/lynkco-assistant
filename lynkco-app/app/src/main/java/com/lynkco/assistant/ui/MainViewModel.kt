@@ -941,7 +941,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             it.copy(
                 session = updated,
                 showUpdateSheet = false,
-                updateStatusBanner = "已忽略 $tag（仍可在设置 → 应用更新中手动升级）",
+                updateStatusBanner = "已忽略 $tag（仍可在设置 → 关于中手动升级）",
             )
         }
     }

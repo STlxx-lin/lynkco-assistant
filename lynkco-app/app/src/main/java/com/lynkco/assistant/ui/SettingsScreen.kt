@@ -71,6 +71,7 @@ import com.lynkco.assistant.crypto.LynkCoCrypto
 import com.lynkco.assistant.data.LynkCoSession
 import com.lynkco.assistant.data.NotifyChannelType
 import com.lynkco.assistant.network.GitHubSecretsClient
+import com.lynkco.assistant.ui.components.BrandMark
 import com.lynkco.assistant.ui.components.ButtonVariant
 import com.lynkco.assistant.ui.components.GalleryBottomSheet
 import com.lynkco.assistant.ui.components.GalleryButton
@@ -98,7 +99,7 @@ enum class SettingsSubpage(val title: String, val editable: Boolean) {
     ACCOUNT("账号与车辆", false),
     CREDENTIALS("会话凭据", false),
     EXPORT("导出与维护", false),
-    UPDATE("应用更新", true),
+    ABOUT("关于", true),
 }
 
 @Composable
@@ -264,7 +265,7 @@ fun SettingsScreen(
                 currentSub = null
             }
 
-            SettingsSubpage.UPDATE -> {
+            SettingsSubpage.ABOUT -> {
                 onSaveUpdateSettings(autoCheckUpdate, updateMirrorPrefix)
                 showToast("更新设置已保存")
                 currentSub = null
@@ -386,6 +387,8 @@ fun SettingsScreen(
                             hydrateDraftsFromSession()
                             currentSub = target
                         },
+                        onCheckAppUpdate = onCheckAppUpdate,
+                        onOpenUpdateSheet = onOpenUpdateSheet,
                     )
                 } else {
                     Column(
@@ -486,7 +489,7 @@ fun SettingsScreen(
                                 onLogoutClick = { showLogoutSheet = true },
                             )
 
-                            SettingsSubpage.UPDATE -> UpdateSubpage(
+                            SettingsSubpage.ABOUT -> AboutSubpage(
                                 state = state,
                                 autoCheckUpdate = autoCheckUpdate,
                                 onAutoCheckUpdateChange = { autoCheckUpdate = it },
@@ -521,12 +524,15 @@ fun SettingsScreen(
 private fun SettingsDirectory(
     state: MainUiState,
     onOpenSub: (SettingsSubpage) -> Unit,
+    onCheckAppUpdate: () -> Unit,
+    onOpenUpdateSheet: () -> Unit,
 ) {
     val s = state.session
     val cloudSummary = if (s.githubRepo.isNotBlank() && s.githubPat.isNotBlank()) "已配置" else "未配置"
     val timerSummary = if (s.autoSignEnabled) "%02d:%02d".format(s.autoSignHour, s.autoSignMinute) else "已关闭"
     val pushSummary = NotifyChannelType.fromCode(s.notifyChannel).label.substringBefore(" (")
     val plateSummary = state.dashboard?.vehicles?.firstOrNull()?.first?.plateNo?.ifBlank { "" }.orEmpty()
+    val avail = state.availableUpdate
 
     Column(
         modifier = Modifier
@@ -566,12 +572,70 @@ private fun SettingsDirectory(
                 DirectoryRow("会话凭据", "已脱敏") { onOpenSub(SettingsSubpage.CREDENTIALS) }
                 GalleryHairline()
                 DirectoryRow("导出与维护", "") { onOpenSub(SettingsSubpage.EXPORT) }
+            }
+        }
+
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(
+                text = "关于",
+                style = MaterialTheme.typography.bodySmall,
+                color = GalleryColors.InkSecondary,
+                modifier = Modifier.padding(start = 4.dp),
+            )
+            GallerySurface {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 18.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    BrandMark(size = 36.dp)
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "领克助手",
+                            style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
+                            color = GalleryColors.Ink,
+                            maxLines = 1,
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = "版本 v${BuildConfig.VERSION_NAME} (build ${BuildConfig.VERSION_CODE})",
+                            style = MaterialTheme.typography.bodySmall.tnum(),
+                            color = GalleryColors.InkSecondary,
+                            maxLines = 1,
+                        )
+                    }
+                    GalleryButton(
+                        text = when {
+                            avail != null -> "更新 ${avail.tagName}"
+                            state.isCheckingUpdate -> "检查中"
+                            else -> "检查更新"
+                        },
+                        onClick = {
+                            if (avail != null) onOpenUpdateSheet() else onCheckAppUpdate()
+                        },
+                        loading = state.isCheckingUpdate,
+                        variant = if (avail != null) ButtonVariant.ACCENT else ButtonVariant.INK,
+                        compact = true,
+                    )
+                }
                 GalleryHairline()
                 DirectoryRow(
-                    title = "应用更新",
-                    value = state.availableUpdate?.let { "发现 ${it.tagName}" } ?: "v${BuildConfig.VERSION_NAME}",
-                    valueColor = if (state.availableUpdate != null) GalleryColors.Accent else GalleryColors.InkSecondary,
-                ) { onOpenSub(SettingsSubpage.UPDATE) }
+                    title = "关于本软件",
+                    value = avail?.let { "发现新版本 ${it.tagName}" } ?: "版本详情与更新设置",
+                    valueColor = if (avail != null) GalleryColors.Accent else GalleryColors.InkSecondary,
+                ) { onOpenSub(SettingsSubpage.ABOUT) }
+            }
+            if (!state.updateErrorMessage.isNullOrBlank()) {
+                GalleryInlineAlert(message = state.updateErrorMessage)
+            } else if (!state.updateStatusBanner.isNullOrBlank()) {
+                Text(
+                    text = state.updateStatusBanner,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = GalleryColors.InkSecondary,
+                    modifier = Modifier.padding(start = 4.dp),
+                )
             }
         }
     }
@@ -1267,10 +1331,10 @@ private fun ExportMaintenanceSubpage(
     )
 }
 
-/* ==================== SUBPAGE 7: APP UPDATE ==================== */
+/* ==================== SUBPAGE 7: ABOUT & UPDATE ==================== */
 
 @Composable
-private fun UpdateSubpage(
+private fun AboutSubpage(
     state: MainUiState,
     autoCheckUpdate: Boolean,
     onAutoCheckUpdateChange: (Boolean) -> Unit,
@@ -1284,9 +1348,40 @@ private fun UpdateSubpage(
     val avail = state.availableUpdate
 
     GallerySurface {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(18.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            BrandMark(size = 44.dp)
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(
+                    text = "领克助手 (LynkCo Assistant)",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = GalleryColors.Ink,
+                )
+                Text(
+                    text = "版本 v${BuildConfig.VERSION_NAME} (build ${BuildConfig.VERSION_CODE})",
+                    style = MaterialTheme.typography.bodySmall.tnum(),
+                    color = GalleryColors.InkSecondary,
+                )
+                Text(
+                    text = "领克车主每日签到、任务领券与云端托管工具",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = GalleryColors.InkTertiary,
+                )
+            }
+        }
+    }
+
+    GallerySurface {
         InfoRow("当前版本", "v${BuildConfig.VERSION_NAME} (build ${BuildConfig.VERSION_CODE})")
         GalleryHairline()
-        InfoRow("发布仓库", BuildConfig.UPDATE_REPO)
+        InfoRow("应用包名", BuildConfig.APPLICATION_ID)
+        GalleryHairline()
+        InfoRow("开源仓库", BuildConfig.UPDATE_REPO)
         GalleryHairline()
         InfoRow(
             "上次检查",
@@ -1311,7 +1406,7 @@ private fun UpdateSubpage(
                     color = GalleryColors.InkSecondary,
                 )
                 GalleryButton(
-                    text = if (state.isDownloadingUpdate) "正在下载更新..." else "查看更新并安装",
+                    text = if (state.isDownloadingUpdate) "正在下载更新..." else "下载并安装 ${avail.tagName}",
                     onClick = onInstallAvailable,
                     variant = ButtonVariant.ACCENT,
                     modifier = Modifier.fillMaxWidth(),
@@ -1331,7 +1426,7 @@ private fun UpdateSubpage(
     }
 
     GalleryButton(
-        text = if (state.isCheckingUpdate) "正在检查..." else "检查最新版本",
+        text = if (state.isCheckingUpdate) "正在检查..." else "检查更新",
         onClick = onCheckNow,
         loading = state.isCheckingUpdate,
         variant = if (avail == null) ButtonVariant.INK else ButtonVariant.SURFACE,

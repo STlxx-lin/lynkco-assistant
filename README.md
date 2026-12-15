@@ -9,7 +9,7 @@
   <img src="https://img.shields.io/badge/Kotlin-2.x%20%7C%20API%2026%2B-7F52FF?logo=kotlin&logoColor=white" alt="Kotlin" />
   <img src="https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white" alt="Python 3.10+" />
   <img src="https://img.shields.io/badge/GitHub%20Actions-Cloud%20Auto%20Check--in-2088FF?logo=githubactions&logoColor=white" alt="GitHub Actions" />
-  <img src="https://img.shields.io/badge/Release-v1.3.2-orange" alt="Release v1.3.2" />
+  <img src="https://img.shields.io/badge/Release-v1.3.3-orange" alt="Release v1.3.3" />
   <img src="https://img.shields.io/badge/Tests-Python%20%2B%2023%20JUnit%20Pass-brightgreen" alt="Tests Passing" />
   <img src="https://img.shields.io/badge/License-MIT-green" alt="MIT License" />
 </p>
@@ -22,7 +22,7 @@
 - [2. 系统架构](#2-系统架构)
 - [3. 三端核心能力对比矩阵](#3-三端核心能力对比矩阵)
 - [4. 项目已有内容全览](#4-项目已有内容全览)
-  - [4.1 原生 Android 客户端 (`lynkco-app` v1.3.2)](#41-原生-android-客户端-lynkco-app-v132)
+  - [4.1 原生 Android 客户端 (`lynkco-app` v1.3.3)](#41-原生-android-客户端-lynkco-app-v133)
   - [4.2 GitHub Actions 云端无人值守模板 (`github_template`)](#42-github-actions-云端无人值守模板-github_template)
   - [4.3 Python 命令行工具集（4 个脚本）](#43-python-命令行工具集4-个脚本)
   - [4.4 全量协议与逆向文档 (`API_DOCUMENTATION.md`)](#44-全量协议与逆向文档-api_documentationmd)
@@ -51,7 +51,7 @@
 
 基于上述底层协议，项目同时提供 **4 大完整组件**：
 
-- **原生 Android 客户端 (`lynkco-app` · v1.3.2)**：基于 Jetpack Compose + Material 3（Apple Pure-White Gallery 极简视觉体系）打造，开箱即用，集成极验 v4 登录、每日安全签到、月度补签日历、日常任务自动化、领券中心免费券一键拉取、GRIC 实时车况看板、WorkManager 本地定时、**应用内自动检查并下载最新 Release APK（SHA-256 校验覆盖升级）**、以及**零电脑一键部署和加密同步 GitHub Actions 云端签到**。
+- **原生 Android 客户端 (`lynkco-app` · v1.3.3)**：基于 Jetpack Compose + Material 3（Apple Pure-White Gallery 极简视觉体系）打造，开箱即用，集成极验 v4 登录、每日安全签到、月度补签日历、日常任务自动化、领券中心免费券一键拉取、GRIC 实时车况看板、WorkManager 本地定时、**应用内自动检查并下载最新 Release APK（SHA-256 校验覆盖升级）**、以及**零电脑一键部署和加密同步 GitHub Actions 云端签到**。
 - **GitHub Actions 云端无人值守模板 (`github_template`)**：支持早晚双定时幂等执行签到/分享/打卡/免费领券、自动续期回写 `LYNKCO_SESSION` 保活、8 种第三方渠道消息推送、GitHub Job Summary 富文本报告及登录态失效 Issue 自动告警与自愈关闭。
 - **Python 命令行工具集 (`lynkco_collect.py` / `lynkco_login.py` / `lynkco_sign.py` / `har_extract.py`)**：支持 UAA + GRIC 全量采集（JSON + Excel 友好 CSV 指标日志）、定时循环采集、无线 ADB 会话同步与单项任务脚本触发。
 - **完整接口与协议参考手册 ([API_DOCUMENTATION.md](./API_DOCUMENTATION.md))**：720+ 行系统化文档，涵盖双网关签名规范、登录与风控链路、全部已验证接口、APK 反编译/抓包扩展接口全量索引及 11 类排错指南。
@@ -63,7 +63,7 @@
 ```mermaid
 flowchart LR
     subgraph Clients["客户端与执行端"]
-        APP["Android 客户端 (v1.3.2)<br/>lynkco-app · Compose + M3 + WorkManager"]
+        APP["Android 客户端 (v1.3.3)<br/>lynkco-app · Compose + M3 + WorkManager"]
         GHA["GitHub Actions 云端模板<br/>runner.py + daily_checkin.yml"]
         CLI["Python 命令行套件<br/>lynkco_collect / login / sign / har_extract"]
     end
@@ -116,7 +116,7 @@ flowchart LR
 
 ## 4. 项目已有内容全览
 
-### 4.1 原生 Android 客户端 (`lynkco-app` v1.3.2)
+### 4.1 原生 Android 客户端 (`lynkco-app` v1.3.3)
 
 独立 Android 工程（包名 `com.lynkco.assistant`，支持 Android 8.0+ / `minSdk 26`，`compileSdk 37`，Kotlin + Jetpack Compose + Material 3 + WorkManager + OkHttp + BouncyCastle）：
 
@@ -160,7 +160,7 @@ flowchart LR
 4. **账号与车辆 (`ACCOUNT`)**：展示登录账号信息、会员属性与已绑定车辆列表详情。
 5. **会话凭据 (`CREDENTIALS`)**：支持脱敏掩码/明文切换查看 `uaa_token`、`uaa_refresh_token`、`uaa_device_id`、`account_id`、`gric_access_token`、`gric_refresh_token`、`gric_device_id`、`gric_user_id` 及各自过期时间，逐项一键复制。
 6. **导出与维护 (`EXPORT`)**：一键复制标准 `.lynkco_session.json`（与 Python 采集脚本 100% 互通）、复制运行状态摘要、触发一次本机后台 Worker 立即测试、以及安全登出（清除本地认证凭据）。
-7. **应用更新 (`UPDATE`)**：启动每 6 小时自动检测 `STlxx-lin/lynkco-assistant` 最新 GitHub Release，支持手动检查、进度条流式下载、强制 SHA-256 完整性校验、FileProvider 一键拉起覆盖安装（自动引导并承接「允许安装未知应用」权限），并支持可选下载加速代理前缀与浏览器回退打开。
+7. **关于与更新 (`ABOUT`)**：在设置首页直接展示「关于」卡片（品牌标识、当前版本号/Build 号、直达检查/更新按钮）并可进入详情子页，启动每 6 小时自动检测 `STlxx-lin/lynkco-assistant` 最新 GitHub Release，支持手动检查、进度条流式下载、强制 SHA-256 完整性校验、FileProvider 一键拉起覆盖安装（自动引导并承接「允许安装未知应用」权限），并支持可选下载加速代理前缀与浏览器回退打开。
 
 #### 5. 后台任务与系统通知 (`worker/` · `util/Notifier.kt` · `data/SessionStore.kt`)
 - **`AutoSignWorker`**：基于 `WorkManager` 的 24 小时周期联网后台签到任务，按设定时间计算精准首次延迟；成功/失败/登录失效均通过高优先级通知渠道 (`lynkco_auto_sign_v2`) 推送系统通知，网络波动自动 `Result.retry()`。
@@ -251,7 +251,7 @@ flowchart LR
 
 ## 5. 重点打磨与已完善内容清单
 
-从早期脚本原型迭代至 **v1.3.2** 公开发行版，项目已重点攻克并完善了以下关键工程细节：
+从早期脚本原型迭代至 **v1.3.3** 公开发行版，项目已重点攻克并完善了以下关键工程细节：
 
 1. **双渠道 AliCloud 网关签名与 OkHttp `Content-Type` 精确匹配修复**
    - 完整分离 H5 Key (`204644386`) 与原生 Key (`203760416` + `SWGeelyCode` + `Content-MD5` + RFC 1123 `Date`)，解决风控接口返回 `HTTP 403 Unauthorized Consumer` 问题。
@@ -288,7 +288,7 @@ lynkco-assistant/
 ├── lynkco_login.py                            # 独立 UAA 登录与验证码工具 (373 行)
 ├── lynkco_sign.py                             # 轻量级社区签到 / 补签 CLI (414 行)
 ├── har_extract.py                             # 从 mitmproxy HAR 提取 JWT 工具 (168 行)
-└── lynkco-app/                                # 原生 Android 客户端工程 (com.lynkco.assistant v1.3.2)
+└── lynkco-app/                                # 原生 Android 客户端工程 (com.lynkco.assistant v1.3.3)
     ├── build.gradle.kts / settings.gradle.kts / gradle.properties
     ├── gradlew / gradlew.bat / gradle/wrapper/
     └── app/
@@ -320,7 +320,7 @@ lynkco-assistant/
             │       │   ├── GeetestWebViewDialog.kt # 极验 Geetest v4 原生 WebView 对话框
             │       │   ├── AppUpdateSheet.kt  #   应用内自动更新进度与安装弹窗
             │       │   ├── DashboardScreen.kt #   今日 / 车况 / 权益 / 记录四大主页签 (2,029 行)
-            │       │   ├── SettingsScreen.kt  #   云端 / 定时 / 推送 / 账号 / 凭据 / 导出 / 更新七大子页
+            │       │   ├── SettingsScreen.kt  #   云端 / 定时 / 推送 / 账号 / 凭据 / 导出 / 关于七大子页
             │       │   ├── components/GalleryComponents.kt # 统一 Gallery UI 组件库
             │       │   └── theme/GalleryTheme.kt           # Apple Pure-White Gallery 主题与动效
             │       ├── worker/
@@ -342,7 +342,7 @@ lynkco-assistant/
 ### 7.1 使用 Android 客户端（推荐）
 
 #### 1. 安装 APK 或从源码构建
-- **直接安装**：前往本仓库 [Releases](../../releases) 页面下载 `lynkco-assistant-v1.3.2-release.apk`（附 `SHA256SUMS.txt` 校验文件），安装到 Android 8.0+ 设备即可使用；后续新版本可在 App 内自动检测并覆盖升级。
+- **直接安装**：前往本仓库 [Releases](../../releases) 页面下载 `lynkco-assistant-v1.3.3-release.apk`（附 `SHA256SUMS.txt` 校验文件），安装到 Android 8.0+ 设备即可使用；后续新版本可在 App 内自动检测并覆盖升级。
 - **自动发版流水线**：每次在 [build.gradle.kts](./lynkco-app/app/build.gradle.kts) 中提升 `versionName`（及 `versionCode`）并推送至 `main` 后，[.github/workflows/release-apk.yml](./.github/workflows/release-apk.yml) 会自动检测新版本号、运行全部单测与离线自检、编译签名 APK、生成 `SHA256SUMS.txt` 并创建对应 Tag 与 GitHub Release。
 - **源码自行编译**（需 JDK 17 与 Android SDK）：
 
