@@ -192,51 +192,15 @@ jobs:
             echo "APK_SHA256=${SHA256}"
           } >> "$GITHUB_ENV"
 
-          python3 - <<'PY'
-          import os, pathlib, subprocess
-
-          version_name = os.environ["VERSION_NAME"]
-          version_code = os.environ["VERSION_CODE"]
-          tag = os.environ["TAG"]
-          apk_name = os.environ["APK_NAME"]
-          sha256 = os.environ["APK_SHA256"]
-          repo = os.environ["GITHUB_REPOSITORY"]
-
-          tags_raw = subprocess.check_output(["git", "tag", "--sort=-v:refname"], text=True).splitlines()
-          prev_tag = next((t.strip() for t in tags_raw if t.strip() and t.strip() != tag), "")
-
-          if prev_tag:
-              changelog = subprocess.check_output(
-                  ["git", "log", f"{prev_tag}..HEAD", "--pretty=format:- %s (`%h`)", "--no-merges"],
-                  text=True,
-              ).strip()
-              compare_line = f"\n完整变更对比：[`{prev_tag}...{tag}`](https://github.com/{repo}/compare/{prev_tag}...{tag})\n"
-          else:
-              changelog = subprocess.check_output(
-                  ["git", "log", "-n", "10", "--pretty=format:- %s (`%h`)", "--no-merges"],
-                  text=True,
-              ).strip()
-              compare_line = ""
-
-          if not changelog:
-              changelog = "- 版本更新发布"
-
-          notes = (
-              f"## 领克助手 (LynkCo Assistant) {tag}\n\n"
-              f"- **版本号**：`{version_name}`（`versionCode = {version_code}`）\n"
-              f"- **自动构建**：由 GitHub Actions CI 自动通过全部单元测试与离线自检后构建发布\n\n"
-              f"### 更新内容\n"
-              f"{changelog}\n"
-              f"{compare_line}\n"
-              f"### 安装与校验\n"
-              f"下载下方 `{apk_name}`（支持 Android 8.0+ / API 26+）安装即可。\n\n"
-              f"```text\n"
-              f"SHA256 ({apk_name}):\n"
-              f"{sha256}\n"
-              f"```\n"
-          )
-          pathlib.Path("dist/RELEASE_NOTES.md").write_text(notes, encoding="utf-8")
-          PY
+          python3 .github/scripts/generate_release_notes.py \
+            --version-name "${VERSION_NAME}" \
+            --version-code "${VERSION_CODE}" \
+            --tag "${TAG}" \
+            --apk-name "${APK_NAME}" \
+            --sha256 "${SHA256}" \
+            --repo "${GITHUB_REPOSITORY}" \
+            --changelog "CHANGELOG.md" \
+            --output "dist/RELEASE_NOTES.md"
 
       - name: Create Tag and Publish GitHub Release
         env:

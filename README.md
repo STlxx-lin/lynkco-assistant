@@ -1,7 +1,7 @@
 # 领克助手 (LynkCo Assistant)
 
 <p align="center">
-  <strong>领克车主全栈自动化套件：原生 Android 客户端 · GitHub Actions 云端无人值守 · Python 车况采集 CLI · UAA / GRIC 完整协议文档</strong>
+  <strong>领克车主全栈自动化套件：原生 Android 客户端 · GitHub Actions 云端无人值守 · 青龙面板多账号脚本 · Python 车况采集 CLI · UAA / GRIC 完整协议文档</strong>
 </p>
 
 <p align="center">
@@ -9,8 +9,8 @@
   <img src="https://img.shields.io/badge/Kotlin-2.x%20%7C%20API%2026%2B-7F52FF?logo=kotlin&logoColor=white" alt="Kotlin" />
   <img src="https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white" alt="Python 3.10+" />
   <img src="https://img.shields.io/badge/GitHub%20Actions-Cloud%20Auto%20Check--in-2088FF?logo=githubactions&logoColor=white" alt="GitHub Actions" />
-  <img src="https://img.shields.io/badge/Release-v1.3.6-orange" alt="Release v1.3.6" />
-  <img src="https://img.shields.io/badge/Tests-Python%20%2B%2026%20JUnit%20Pass-brightgreen" alt="Tests Passing" />
+  <img src="https://img.shields.io/badge/Release-v1.3.7-orange" alt="Release v1.3.7" />
+  <img src="https://img.shields.io/badge/Tests-Python%20%2B%2027%20JUnit%20Pass-brightgreen" alt="Tests Passing" />
   <img src="https://img.shields.io/badge/License-MIT-green" alt="MIT License" />
 </p>
 
@@ -22,16 +22,17 @@
 - [2. 系统架构](#2-系统架构)
 - [3. 三端核心能力对比矩阵](#3-三端核心能力对比矩阵)
 - [4. 项目已有内容全览](#4-项目已有内容全览)
-  - [4.1 原生 Android 客户端 (`lynkco-app` v1.3.6)](#41-原生-android-客户端-lynkco-app-v136)
+  - [4.1 原生 Android 客户端 (`lynkco-app` v1.3.7)](#41-原生-android-客户端-lynkco-app-v137)
   - [4.2 GitHub Actions 云端无人值守模板 (`github_template`)](#42-github-actions-云端无人值守模板-github_template)
-  - [4.3 Python 命令行工具集（4 个脚本）](#43-python-命令行工具集4-个脚本)
-  - [4.4 全量协议与逆向文档 (`API_DOCUMENTATION.md`)](#44-全量协议与逆向文档-api_documentationmd)
+  - [4.3 Python 工具集与青龙面板脚本（5 个脚本）](#43-python-工具集与青龙面板脚本5-个脚本)
+  - [4.4 配套说明与全量协议文档](#44-配套说明与全量协议文档)
 - [5. 重点打磨与已完善内容清单](#5-重点打磨与已完善内容清单)
 - [6. 仓库目录结构与核心代码地图](#6-仓库目录结构与核心代码地图)
 - [7. 快速开始](#7-快速开始)
   - [7.1 使用 Android 客户端（推荐）](#71-使用-android-客户端推荐)
   - [7.2 手动部署 GitHub Actions 云端模板](#72-手动部署-github-actions-云端模板)
   - [7.3 使用 Python 命令行采集与自动化工具](#73-使用-python-命令行采集与自动化工具)
+  - [7.4 青龙面板多账号部署（零依赖单文件）](#74-青龙面板多账号部署零依赖单文件)
 - [8. 离线测试与算法验证](#8-离线测试与算法验证)
 - [9. 安全与隐私设计](#9-安全与隐私设计)
 - [10. 常见排错速查](#10-常见排错速查)
@@ -51,10 +52,10 @@
 
 基于上述底层协议，项目同时提供 **4 大完整组件**：
 
-- **原生 Android 客户端 (`lynkco-app` · v1.3.6)**：基于 Jetpack Compose + Material 3（Apple Pure-White Gallery 极简视觉体系）打造，开箱即用，集成极验 v4 登录、每日安全签到、月度补签日历、日常任务自动化（分享、可配置开关与自定义多行文案的随机选文评论、领地伙伴打卡）、领券中心免费券一键拉取、GRIC 实时车况看板、WorkManager 本地定时、**应用内默认国内多节点加速自动检查并下载最新 Release APK（APK 头 + SHA-256 双校验覆盖升级）**、以及**零电脑一键部署和加密同步 GitHub Actions 云端签到**。
+- **原生 Android 客户端 (`lynkco-app` · v1.3.7)**：基于 Jetpack Compose + Material 3（Apple Pure-White Gallery 极简视觉体系）打造，开箱即用，集成极验 v4 登录、每日安全签到、月度补签日历、日常任务自动化（分享、可配置开关与自定义多行文案的随机选文评论、领地伙伴打卡）、领券中心免费券一键拉取、GRIC 实时车况看板、WorkManager 本地定时、**应用内默认国内多节点加速自动检查并下载最新 Release APK（APK 头 + SHA-256 双校验覆盖升级）**、以及**零电脑一键部署和加密同步 GitHub Actions 云端签到**。
 - **GitHub Actions 云端无人值守模板 (`github_template`)**：支持早晚双定时幂等执行签到/分享/打卡/免费领券、自动续期回写 `LYNKCO_SESSION` 保活、8 种第三方渠道消息推送、GitHub Job Summary 富文本报告及登录态失效 Issue 自动告警与自愈关闭。
-- **Python 命令行工具集 (`lynkco_collect.py` / `lynkco_login.py` / `lynkco_sign.py` / `har_extract.py`)**：支持 UAA + GRIC 全量采集（JSON + Excel 友好 CSV 指标日志）、定时循环采集、无线 ADB 会话同步与单项任务脚本触发。
-- **完整接口与协议参考手册 ([API_DOCUMENTATION.md](./API_DOCUMENTATION.md))**：720+ 行系统化文档，涵盖双网关签名规范、登录与风控链路、全部已验证接口、APK 反编译/抓包扩展接口全量索引及 11 类排错指南。
+- **青龙面板多账号无人值守脚本 (`lynkco_ql.py`) & Python 命令行工具集 (`lynkco_collect.py` / `lynkco_login.py` / `lynkco_sign.py` / `har_extract.py`)**：内置零强制依赖标准库兜底（含纯 Python AES-128-CBC），全面支持青龙面板订阅拉库、多账号隔离、本地持久化 + OpenAPI 双层 Token 保活、青龙 `notify.py` + 8 渠道推送、全量车况采集（JSON + Excel 友好 CSV）、无线 ADB 会话同步与 HAR 全量凭据提取。
+- **完整说明与协议文档**：涵盖青龙部署指南 ([QINGLONG_GUIDE.md](./QINGLONG_GUIDE.md))、Python 脚本完整手册 ([PYTHON_GUIDE.md](./PYTHON_GUIDE.md)) 及 720+ 行双网关逆向与接口参考手册 ([API_DOCUMENTATION.md](./API_DOCUMENTATION.md))。
 
 ---
 
@@ -63,7 +64,7 @@
 ```mermaid
 flowchart LR
     subgraph Clients["客户端与执行端"]
-        APP["Android 客户端 (v1.3.6)<br/>lynkco-app · Compose + M3 + WorkManager"]
+        APP["Android 客户端 (v1.3.7)<br/>lynkco-app · Compose + M3 + WorkManager"]
         GHA["GitHub Actions 云端模板<br/>runner.py + daily_checkin.yml"]
         CLI["Python 命令行套件<br/>lynkco_collect / login / sign / har_extract"]
     end
@@ -116,7 +117,7 @@ flowchart LR
 
 ## 4. 项目已有内容全览
 
-### 4.1 原生 Android 客户端 (`lynkco-app` v1.3.6)
+### 4.1 原生 Android 客户端 (`lynkco-app` v1.3.7)
 
 独立 Android 工程（包名 `com.lynkco.assistant`，支持 Android 8.0+ / `minSdk 26`，`compileSdk 37`，Kotlin + Jetpack Compose + Material 3 + WorkManager + OkHttp + BouncyCastle）：
 
@@ -192,17 +193,20 @@ flowchart LR
 
 ---
 
-### 4.3 Python 命令行工具集（4 个脚本）
+### 4.3 Python 工具集与青龙面板脚本（5 个脚本）
 
-| 脚本文件 | 行数 | 定位与核心能力 |
-| --- | :---: | --- |
-| [`lynkco_collect.py`](./lynkco_collect.py) | 1,774 | **全功能采集与自动化主 CLI**：覆盖 UAA + GRIC 双网关签名、无线 ADB 会话同步、交互登录、Token 自动刷新与 OAuth2 换票、每日安全签到、任务查询与自动分享/评论/领地伙伴打卡、领券中心扫描与免费券拉取、实时车况与能力集采集、定时循环采集（输出 `collected_data/lynkco_latest.json`、`history/collect_*.json` 及 Excel 友好 UTF-8 BOM `lynkco_metrics.csv`）与 `--selftest` 离线自检。 |
-| [`lynkco_login.py`](./lynkco_login.py) | 373 | **独立 UAA 登录工具**：支持图形验证码获取、短信验证码发送 (`--send-sms`)、短信登录 (`--sms`)、密码登录 (`--pwd`)、Token 有效性校验 (`--check`) 及极验 `challenge` 获取说明 (`--explain`)。 |
-| [`lynkco_sign.py`](./lynkco_sign.py) | 414 | **轻量级社区签到 CLI**：还原自 APK H5 bundle 与原生签名，支持单次查状态 (`--status`)、执行签到、补签、签名调试输出 (`--debug`) 与离线算法自检 (`--selftest`)。 |
-| [`har_extract.py`](./har_extract.py) | 168 | **HAR 抓包凭据提取脚本**：解析 mitmproxy 导出的 HAR 文件，自动剔除 Aliyun SLS 日志 token (`LOG STS.*`)，提取并解码真实三段式 JWT，支持 `--show` 打印载荷与 `--save` 写入 `.lynkco_token`。 |
+> 详细参数说明与实战示例请见 👉 **[PYTHON_GUIDE.md](./PYTHON_GUIDE.md)**，青龙面板保姆级教程请见 👉 **[QINGLONG_GUIDE.md](./QINGLONG_GUIDE.md)**。
+
+| 脚本文件 | 定位与核心能力 |
+| --- | --- |
+| [`lynkco_ql.py`](./lynkco_ql.py) | **青龙面板专用多账号脚本（单文件零强制依赖）**：内置青龙标准任务名与错峰 Cron (`17 9,21 * * *`)；支持 `LYNKCO_ACCOUNTS` 全格式多账号解析（同名多条 `&` 拼接 / JSON / `#` 紧凑串 / 键值对）；本地持久化状态文件 + 可选青龙 OpenAPI 双层 Token 保活；幂等执行原生安全签到、分享热爱、可开关每日去重随机评论、领地伙伴打卡、免费领券与可选 GRIC 车况低油量/低电瓶提醒；自动调用青龙 `notify.py` 并内置 8 渠道直推与按需静默模式。 |
+| [`lynkco_collect.py`](./lynkco_collect.py) | **全功能采集与自动化主 CLI**：覆盖 UAA + GRIC 双网关签名（内置纯 Python AES-128-CBC 兜底）、无线 ADB 会话同步、交互登录、Token 自动刷新与 OAuth2 换票、一键每日任务 (`--daily`)、补签 (`--supplement`)、任务与领券中心操作、青龙变量导出 (`--export-ql`)、实时车况与能力集采集（支持 `--no-gric` 仅采 UAA）、定时循环采集（输出 JSON + UTF-8 BOM CSV）与 `--selftest` 离线自检。 |
+| [`lynkco_login.py`](./lynkco_login.py) | **独立 UAA 登录与会话工具**：默认对接 `app-services.lynkco.com.cn`，支持极验 v4 配置查询 (`--geetest-config`)、自动二次校验 (`--gt-json`)、发短信 (`--send-sms`)、短信登录自动绑定设备 (`--sms`)、`AesCrypto` 密码登录 (`--pwd`)、Token 校验 (`--check`)、刷新续期 (`--refresh`) 与导出青龙变量 (`--export-ql`)，同步维护 `.lynkco_session.json` 与 `.lynkco_token`。 |
+| [`lynkco_sign.py`](./lynkco_sign.py) | **轻量级社区签到 / 补签 CLI**：完整升级原生 `203760416` + KeyVault `SIGN_IN` 动态安全签到与 `40002` 重试，支持过期 Token 自动续期回写、本月签到日历 (`--calendar`)、消耗补签卡补签 (`--supplement`) 与独立离线自检 (`--selftest`)。 |
+| [`har_extract.py`](./har_extract.py) | **HAR 抓包全量凭据提取脚本**：解析 mitmproxy / Charles HAR 文件，自动剔除 Aliyun SLS 日志 token (`LOG STS.*`)，同时提取 UAA (`token` / `refreshToken` / `deviceId` / `accountId`) 与 GRIC RS256 JWT，支持 `--save-session` 一键生成 `.lynkco_session.json` 及 `--export-ql` 导出青龙环境变量。 |
 
 <details>
-<summary>展开查看 <code>lynkco_collect.py</code> 全部 22 个命令行参数速查表</summary>
+<summary>展开查看 <code>lynkco_collect.py</code> 常用命令行参数速查表（完整说明见 PYTHON_GUIDE.md）</summary>
 
 | 参数 | 说明 |
 | --- | --- |
@@ -210,10 +214,12 @@ flowchart LR
 | `--out-dir <dir>` | 采集结果输出目录（默认 `collected_data/`） |
 | `--adb-sync` | 从已 root 且处于登录状态的设备同步 UAA / GRIC 在线会话 |
 | `--adb-target <host:port>` | 指定 ADB 设备序列号或无线调试地址（如 `192.168.1.100:5555`） |
-| `--token <bearer...>` | 手动导入 UAA bearer token |
+| `--token <bearer...>` | 手动导入 UAA bearer token（也支持 `LYNKCO_SESSION` / `LYNKCO_TOKEN` 环境变量） |
 | `--refresh-token <bearer...>` | 手动导入 UAA refreshToken（支持自动续期） |
-| `--login <mobile>` | 通过手机号 + Geetest v4 参数进行交互式登录 |
-| `--do-sign` | 若今日未签到则顺带执行一次原生安全签到 |
+| `--login <mobile>` | 通过手机号 + Geetest v4 参数进行交互式登录（自动绑定设备） |
+| `--daily` | 一键幂等执行全套每日任务（签到 + 分享热爱 + 领地伙伴打卡 + 免费领券；支持 `--with-comment`、`--comment-file`、`--dry-run`） |
+| `--do-sign` | 若今日未签到则顺带执行一次原生安全签到（支持与其他任务参数组合） |
+| `--supplement <YYYY-MM-DD>` | 消耗补签卡对指定日期补签 |
 | `--list-tasks` | 查询并打印账号能量体与积分任务清单及完成状态 |
 | `--do-share` | 执行文章分享 + 被浏览上报完整闭环（完成「分享热爱」） |
 | `--do-comment "<text>"` | 对指定或从探索文章列表随机选择的文章发表一条评论（传 `auto` 随机选文案） |
@@ -222,6 +228,8 @@ flowchart LR
 | `--partner-id <hbId>` | 指定领地伙伴门店 `hbId`（留空则自动筛选） |
 | `--list-coupons` | 扫描并打印领券中心全部在架优惠券及免费可领状态 |
 | `--pull-coupons` | 一键扫描并自动领取全部符合条件的免费优惠券（跳过积分券） |
+| `--export-ql` | 将当前会话导出为青龙面板 `LYNKCO_ACCOUNTS` 格式（支持 `--ql-format json\|hash`、`--remark`） |
+| `--no-gric` / `--no-crypto` | 跳过 GRIC 车况接口，仅采集 UAA 个人、积分与签到数据 |
 | `--include-capabilities` | 在车辆采集中附带 `/vehicle/capability/available` 全量能力集 |
 | `--loop` | 开启定时循环采集模式 |
 | `--interval <sec>` | 循环采集间隔秒数（默认 `300`） |
@@ -233,26 +241,19 @@ flowchart LR
 
 ---
 
-### 4.4 全量协议与逆向文档 ([API_DOCUMENTATION.md](./API_DOCUMENTATION.md))
+### 4.4 配套说明与全量协议文档
 
-完整记录了项目逆向分析与实机联调沉淀的 9 大章节技术规范：
-
-| 章节 | 内容概览 |
+| 文档文件 | 定位与内容概览 |
 | --- | --- |
-| **1. 架构总览** | UAA H5、UAA 原生 + KeyVault、GRIC TSP v2.1 三大网关域名、凭据生命周期与业务成功码判定差异 |
-| **2. 网关签名与加密算法** | AliCloud H5/原生双渠道待签串规范、KeyVault `X-Signature` 动态防重放公式、GRIC v2.1 21 头白名单与 AES-128-CBC VIN 加密及合成校验向量 |
-| **3. 登录与会话生命周期** | 极验 v4 配置与二次校验、密码 `AesCrypto`、短信登录、设备绑定、UAA 刷新、OAuth2 `accessCode` 换取/刷新 GRIC JWT 与登出接口 |
-| **4. 个人与资产接口** | 用户资料、车主标识、会员等级/成长值、Co 积分、能量体与过期提醒 |
-| **5. 签到、任务、社区与领券** | 安全签到/补签、能量与积分任务中心、分享热爱 4 步闭环、探索文章与评论、领地伙伴打卡、领券中心全量拉取与过滤规则 |
-| **6. 车辆与实时车况 (GRIC)** | 绑定车辆列表、T-Box 通信模组详情、实时 Telemetry 车况、能力集、未读消息统计与分页列表、心跳与 OTA 查询 |
-| **7. 扩展接口全量索引** | 抓包及 APK 反编译提取的未启用接口索引（远控、数字钥匙 DKBS、智能助理、社区商城、充电补能等），供后续拓展 |
-| **8–9. 脚本指南、客户端架构与排错** | `lynkco_collect.py` 实战命令、`lynkco-app` 模块索引与 11 项高频故障排错对照表 |
+| **[QINGLONG_GUIDE.md](./QINGLONG_GUIDE.md)** | **青龙面板保姆级部署手册**：订阅拉库与单文件上传、4 种凭据获取途径、多账号环境变量格式大全、全部 25+ 环境变量速查表、双层 Token 自动保活（本地持久化 + 青龙 OpenAPI 回写）、`notify.py` 通知静默策略、GRIC 低油量/低电瓶提醒与高频排错。 |
+| **[PYTHON_GUIDE.md](./PYTHON_GUIDE.md)** | **Python 脚本套件完整文档**：5 个脚本能力矩阵、零依赖兜底架构、`.lynkco_session.json` 跨端互通规范、各脚本全量参数与实战命令、JSON/CSV 输出字段字典及离线自检方法。 |
+| **[API_DOCUMENTATION.md](./API_DOCUMENTATION.md)** | **双网关逆向与全量接口参考手册（9 大章节）**：UAA H5/原生 + KeyVault、GRIC TSP v2.1 签名与加密向量、登录风控与会话生命周期、资产/签到/任务/分享/评论/领地伙伴打卡/领券中心/实时车况已验证接口及 APK 扩展接口索引。 |
 
 ---
 
 ## 5. 重点打磨与已完善内容清单
 
-从早期脚本原型迭代至 **v1.3.6** 公开发行版，项目已重点攻克并完善了以下关键工程细节：
+从早期脚本原型迭代至 **v1.3.7** 公开发行版，项目已重点攻克并完善了以下关键工程细节：
 
 1. **双渠道 AliCloud 网关签名与 OkHttp `Content-Type` 精确匹配修复**
    - 完整分离 H5 Key (`204644386`) 与原生 Key (`203760416` + `SWGeelyCode` + `Content-MD5` + RFC 1123 `Date`)，解决风控接口返回 `HTTP 403 Unauthorized Consumer` 问题。
@@ -272,7 +273,7 @@ flowchart LR
 8. **Apple Pure-White Gallery 极简界面重构**
    - 完成 Android 端从功能原型到纯白画廊工业风的完整视觉与交互升级：清晰划分「今日 / 车况 / 权益 / 记录」四大主页签与 6 大设置子页，统一表单草稿隔离、错误提示、Toast 反馈与等宽数字显示。
 9. **全链路脱敏与跨端离线单元测试闭环**
-   - 对全部代码、文档、内置模板与 Release APK 完成全量敏感数据审计与脱敏，零个人 VIN、账号 ID、Token 或本机路径残留；Python 3 套离线自检与 Android 26 项 JUnit 单元测试全部采用合成加密向量并通过验证。
+   - 对全部代码、文档、内置模板与 Release APK 完成全量敏感数据审计与脱敏，零个人 VIN、账号 ID、Token 或本机路径残留；Python 3 套离线自检与 Android 27 项 JUnit 单元测试全部采用合成加密向量并通过验证。
 
 ---
 
@@ -280,16 +281,22 @@ flowchart LR
 
 ```text
 lynkco-assistant/
-├── .github/workflows/release-apk.yml          # 版本号变更自动测试、构建 APK 并发布 GitHub Release
+├── .github/
+│   ├── workflows/release-apk.yml              # 版本号变更自动测试、构建 APK 并发布 GitHub Release
+│   └── scripts/generate_release_notes.py      # 优先提取 CHANGELOG.md 详细中文日志 + 自动汇总提交与变更统计
+├── CHANGELOG.md                               # 版本详细中文更新日志（自动同步至 GitHub Releases）
 ├── README.md                                  # 项目全景说明与快速开始指南
+├── QINGLONG_GUIDE.md                          # 青龙面板多账号部署、环境变量与双层保活指南
+├── PYTHON_GUIDE.md                            # Python 脚本套件完整参数与使用手册
 ├── API_DOCUMENTATION.md                       # 领克 UAA / GRIC 网关签名与全量接口文档
 ├── LICENSE                                    # MIT 开源许可证
-├── requirements.txt                           # Python CLI 依赖清单 (cryptography, requests)
-├── lynkco_collect.py                          # 全功能 UAA + GRIC 采集与自动化 CLI (1,774 行)
-├── lynkco_login.py                            # 独立 UAA 登录与验证码工具 (373 行)
-├── lynkco_sign.py                             # 轻量级社区签到 / 补签 CLI (414 行)
-├── har_extract.py                             # 从 mitmproxy HAR 提取 JWT 工具 (168 行)
-└── lynkco-app/                                # 原生 Android 客户端工程 (com.lynkco.assistant v1.3.6)
+├── requirements.txt                           # Python CLI 可选加速依赖清单 (cryptography, requests)
+├── lynkco_ql.py                               # 青龙面板专用多账号无人值守脚本（单文件零强制依赖）
+├── lynkco_collect.py                          # 全功能 UAA + GRIC 采集与自动化主 CLI
+├── lynkco_login.py                            # 独立 UAA 登录、刷新与青龙变量导出工具
+├── lynkco_sign.py                             # 轻量级社区原生安全签到 / 日历 / 补签 CLI
+├── har_extract.py                             # 从 HAR 抓包提取 UAA + GRIC 完整会话工具
+└── lynkco-app/                                # 原生 Android 客户端工程 (com.lynkco.assistant v1.3.7)
     ├── build.gradle.kts / settings.gradle.kts / gradle.properties
     ├── gradlew / gradlew.bat / gradle/wrapper/
     └── app/
@@ -333,7 +340,7 @@ lynkco-assistant/
             └── test/java/com/lynkco/assistant/
                 ├── LynkCoCryptoTest.kt        # 10 项加密/签名/会话导出/有效文章列表过滤单元测试
                 ├── GitHubSealedBoxTest.kt     # 9 项 PyNaCl 互通/防篡改/推送映射/Cron 与评论配置渲染单元测试
-                └── AppUpdateClientTest.kt     # 7 项版本比对/Release 解析/国内加速池/APK 头与 SHA-256 单元测试
+                └── AppUpdateClientTest.kt     # 8 项版本比对/Release 解析/国内加速池/APK 头/日志排版与 SHA-256 单元测试
 ```
 
 ---
@@ -343,8 +350,8 @@ lynkco-assistant/
 ### 7.1 使用 Android 客户端（推荐）
 
 #### 1. 安装 APK 或从源码构建
-- **直接安装**：前往本仓库 [Releases](../../releases) 页面下载 `lynkco-assistant-v1.3.6-release.apk`（附 `SHA256SUMS.txt` 校验文件），安装到 Android 8.0+ 设备即可使用；后续新版本可在 App 内默认走国内加速节点自动检测并覆盖升级。
-- **自动发版流水线**：每次在 [build.gradle.kts](./lynkco-app/app/build.gradle.kts) 中提升 `versionName`（及 `versionCode`）并推送至 `main` 后，[.github/workflows/release-apk.yml](./.github/workflows/release-apk.yml) 会自动检测新版本号、运行全部单测与离线自检、编译签名 APK、生成 `SHA256SUMS.txt` 并创建对应 Tag 与 GitHub Release。
+- **直接安装**：前往本仓库 [Releases](../../releases) 页面下载 `lynkco-assistant-v1.3.7-release.apk`（附 `SHA256SUMS.txt` 校验文件），安装到 Android 8.0+ 设备即可使用；后续新版本可在 App 内默认走国内加速节点自动检测并覆盖升级。
+- **自动发版流水线**：每次在 [CHANGELOG.md](./CHANGELOG.md) 补充新版本说明并在 [build.gradle.kts](./lynkco-app/app/build.gradle.kts) 中提升 `versionName`（及 `versionCode`）推送至 `main` 后，[.github/workflows/release-apk.yml](./.github/workflows/release-apk.yml) 会自动检测新版本号、运行全部单测与离线自检、编译签名 APK、生成含详细中文更新说明与 `SHA256SUMS.txt` 的 GitHub Release（未写 `CHANGELOG.md` 时也会自动按提交分类与正文汇总详细变更）。
 - **源码自行编译**（需 JDK 17 与 Android SDK）：
 
 ```bash
@@ -394,10 +401,10 @@ cd lynkco-app
 
 ### 7.3 使用 Python 命令行采集与自动化工具
 
-需要 Python 3.10+：
+需要 Python 3.8+（推荐 3.10+；不装第三方依赖也可运行，安装 `requirements.txt` 可启用连接池与原生 OpenSSL 加速），完整手册见 **[PYTHON_GUIDE.md](./PYTHON_GUIDE.md)**：
 
 ```bash
-pip install -r requirements.txt
+pip install -r requirements.txt  # 可选加速依赖
 ```
 
 常用运行命令示例：
@@ -413,18 +420,25 @@ python lynkco_collect.py --adb-sync --adb-target 192.168.1.100:5555 --include-ca
 # 3. 采集一次个人资产、签到状态与实时车况（写入 collected_data/lynkco_latest.json 与 lynkco_metrics.csv）
 python lynkco_collect.py
 
-# 4. 执行每日安全签到 / 日常任务 / 领券中心免费券一键拉取
-python lynkco_collect.py --do-sign
-python lynkco_collect.py --list-tasks
-python lynkco_collect.py --do-share
-python lynkco_collect.py --do-comment "领克设计质感在线，日常出行好伙伴！"
-python lynkco_collect.py --do-partner-clockin
-python lynkco_collect.py --list-coupons
-python lynkco_collect.py --pull-coupons
+# 4. 一键幂等执行全套每日任务，或组合执行单项任务 / 补签
+python lynkco_collect.py --daily
+python lynkco_collect.py --do-sign --do-share --pull-coupons
+python lynkco_collect.py --supplement 2026-12-10
+python lynkco_collect.py --export-ql --remark 主号
 
 # 5. 定时循环采集车况指标（每 5 分钟写入历史快照并追加 CSV 行）
 python lynkco_collect.py --loop --interval 300
 ```
+
+---
+
+### 7.4 青龙面板多账号部署（零依赖单文件）
+
+仓库根目录提供青龙面板专用脚本 **[`lynkco_ql.py`](./lynkco_ql.py)**（仅需 Python 3.8+ 标准库，支持多账号隔离、本地持久化 + OpenAPI 双层保活、自动调用青龙 `notify.py` 及 8 渠道通知），详细图文步骤与 25+ 环境变量说明请参阅 👉 **[QINGLONG_GUIDE.md](./QINGLONG_GUIDE.md)**：
+
+1. **拉库或上传**：在青龙「订阅管理」拉取本仓库（白名单 `lynkco_ql\.py`），或直接将 `lynkco_ql.py` 上传至 `/ql/data/scripts/` 并新建定时任务 `task lynkco_ql.py`（推荐 Cron：`17 9,21 * * *`）。
+2. **添加环境变量**：在青龙「环境变量」新增 `LYNKCO_ACCOUNTS`，直接粘贴手机端 `lynkco-app` 导出的 Session JSON，或填写 `uaa_token#uaa_refresh_token#uaa_device_id#备注`（多账号可直接添加多条同名 `LYNKCO_ACCOUNTS` 变量）。
+3. **测试验证**：点击运行即可自动完成每日原生安全签到、分享热爱、领地伙伴打卡、免费领券并通过青龙 `notify.py` 推送结果。
 
 ---
 
@@ -433,24 +447,29 @@ python lynkco_collect.py --loop --interval 300
 项目在 Python 与 Android 两端均内置完整离线测试套件，无需登录真实账号即可验证全套加密与协议逻辑：
 
 ```bash
-# 1. Python 主采集器离线自检（AES VIN + GRIC v2.1 + UAA H5/原生 + SIGN_IN + 任务/领券逻辑）
+# 1. 青龙面板脚本离线自检（纯 Python AES + 多账号解析 + 本地状态保活热更新 + 免费券护栏 + 评论去重）
+python lynkco_ql.py --selftest
+
+# 2. Python 主采集器离线自检（AES VIN + AesCrypto + GRIC v2.1 + UAA H5/原生 + SIGN_IN + 任务/领券/青龙导出）
 python lynkco_collect.py --selftest
 
-# 2. GitHub Actions 云端脚本离线自检（原生签名 + KeyVault + 免费/积分券拦截 + PyNaCl SealedBox）
+# 3. 轻量签到 / 登录 / HAR 提取脚本离线自检
+python lynkco_sign.py --selftest
+python lynkco_login.py --selftest
+python har_extract.py --selftest
+
+# 4. GitHub Actions 云端脚本离线自检（原生签名 + KeyVault + 免费/积分券拦截 + PyNaCl SealedBox）
 python lynkco-app/app/src/main/assets/github_template/runner.py --selftest
 
-# 3. 轻量签到脚本签名自检
-python lynkco_sign.py --selftest
-
-# 4. Android 客户端 26 项 JUnit 单元测试
+# 5. Android 客户端 27 项 JUnit 单元测试
 cd lynkco-app
 ./gradlew testDebugUnitTest
 ```
 
-Android 单元测试覆盖清单（共 26 项）：
+Android 单元测试覆盖清单（共 27 项）：
 - **`LynkCoCryptoTest`（10 项）**：AES-128-CBC VIN 加密、GRIC v2.1 POST 签名、GRIC GET Query 规范化、UAA H5 Query 排序与占位空行、登录密码 `AesCrypto` 小写十六进制输出、原生 UAA (`203760416`) GET/POST (`Content-MD5`) 签名、`KeyVault SIGN_IN` 动态场景签名、Python 兼容 Session JSON 导出格式、探索文章列表过滤（剔除无 `id` 社区动态）与自定义多行评论文案池解析。
 - **`GitHubSealedBoxTest`（9 项）**：真实 `PyNaCl` 跨语言密文解密、UTF-8 JSON 往返加解密与开销校验、Poly1305 密文篡改拒绝、仓库 URL 规范化、8 渠道推送 Secrets 映射、北京时间转 UTC 跨日 Cron 换算、Workflow YAML `# SCHEDULE_START ... # SCHEDULE_END` 与 `# COMMENT_CONFIG_START ... # COMMENT_CONFIG_END` 块渲染、以及默认云端定时错峰（避开 UTC 00/12 点高峰与整 5 分钟刻度）校验。
-- **`AppUpdateClientTest`（7 项）**：语义化版本与预发布号比对、GitHub Release JSON 解析与 Release APK 优选、草稿/无 APK 过滤、`SHA256SUMS.txt` 与 Release 正文哈希提取、默认国内多节点加速池优先级/去重与直连回退、APK ZIP 魔数防劫持校验、文件名安全清洗与真实文件 SHA-256 计算。
+- **`AppUpdateClientTest`（8 项）**：语义化版本与预发布号比对、GitHub Release JSON 解析与 Release APK 优选、草稿/无 APK 过滤、`SHA256SUMS.txt` 与 Release 正文哈希提取、默认国内多节点加速池优先级/去重与直连回退、APK ZIP 魔数防劫持校验、更新弹窗日志清洗排版、文件名安全清洗与真实文件 SHA-256 计算。
 
 ---
 
@@ -459,7 +478,7 @@ Android 单元测试覆盖清单（共 26 项）：
 1. **零个人凭据残留**：仓库源码、文档、内置模板与 Release APK 均已完成脱敏审计，不包含任何真实手机号、VIN 车架号、账号 ID、在线 Token 或本机路径。
 2. **设备本地强加密**：Android 端使用 Android Keystore (`AES-256-GCM`) 加密全部凭据与配置，`AndroidManifest.xml` 显式声明 `allowBackup="false"` 与 `usesCleartextTraffic="false"`。
 3. **云端端到端加密**：手机端通过纯 JVM Libsodium `crypto_box_seal` 使用目标仓库公钥本地加密后再上传至 GitHub Actions Secrets，明文凭据永不写入 Git 历史。
-4. **防误提交保护**：根目录 `.gitignore` 已默认屏蔽 `.lynkco_session.json`、`.lynkco_token`、`collected_data/`、`*.har`、`*.apk`、`lynkco-app/local.properties` 等本地运行与构建产物。
+4. **防误提交保护**：根目录 `.gitignore` 已默认屏蔽 `.lynkco_session.json`、`.lynkco_token`、`.lynkco_ql_state.json`、`collected_data/`、`*.har`、`*.apk`、`lynkco-app/local.properties` 等本地运行与构建产物。
 
 ---
 

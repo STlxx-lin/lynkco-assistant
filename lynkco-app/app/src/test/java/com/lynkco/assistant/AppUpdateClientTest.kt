@@ -1,6 +1,7 @@
 package com.lynkco.assistant
 
 import com.lynkco.assistant.network.AppUpdateClient
+import com.lynkco.assistant.ui.formatReleaseNotesForDisplay
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -145,5 +146,25 @@ class AppUpdateClientTest {
         } finally {
             tmp.delete()
         }
+    }
+
+    @Test
+    fun formatReleaseNotesForDisplayCleansMarkdownAndOmitsChecksumBlock() {
+        val raw = """
+            ## 领克助手 (LynkCo Assistant) v1.3.7
+
+            ### ✨ 新增功能
+            - **详细更新日志**：自动读取 `CHANGELOG.md` 展示中文说明
+
+            ### 安装与校验
+            ```text
+            SHA256: ABCD
+            ```
+        """.trimIndent()
+        val formatted = formatReleaseNotesForDisplay(raw)
+        assertTrue(formatted.contains("✨ 新增功能"))
+        assertTrue(formatted.contains("• 详细更新日志：自动读取 CHANGELOG.md 展示中文说明"))
+        assertEquals(false, formatted.contains("安装与校验"))
+        assertEquals(false, formatted.contains("SHA256: ABCD"))
     }
 }

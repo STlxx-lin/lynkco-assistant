@@ -85,18 +85,19 @@ fun AppUpdateSheet(
             }
         }
 
-        if (release.notes.isNotBlank()) {
+        val displayNotes = remember(release.notes) { formatReleaseNotesForDisplay(release.notes) }
+        if (displayNotes.isNotBlank()) {
             GallerySurface(shape = RoundedCornerShape(14.dp)) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(max = 180.dp)
+                        .heightIn(max = 260.dp)
                         .verticalScroll(rememberScrollState())
                         .padding(14.dp),
                 ) {
                     Text(
-                        text = release.notes,
-                        style = MaterialTheme.typography.bodySmall.copy(lineHeight = 19.sp),
+                        text = displayNotes,
+                        style = MaterialTheme.typography.bodySmall.copy(lineHeight = 20.sp),
                         color = GalleryColors.Ink,
                     )
                 }
@@ -197,6 +198,37 @@ fun AppUpdateSheet(
             }
         }
     }
+}
+
+internal fun formatReleaseNotesForDisplay(rawNotes: String): String {
+    if (rawNotes.isBlank()) return ""
+    val out = mutableListOf<String>()
+    var skipRest = false
+    for (rawLine in rawNotes.lines()) {
+        val trimmed = rawLine.trim()
+        if (trimmed.startsWith("### 安装与校验") || trimmed.startsWith("## 安装与校验")) {
+            skipRest = true
+            break
+        }
+        if (skipRest) continue
+        if (trimmed.startsWith("## 领克助手") || trimmed.startsWith("完整变更对比：")) continue
+        if (trimmed == "---") continue
+
+        val cleaned = trimmed
+            .replace(Regex("^#{1,4}\\s+"), "")
+            .replace("**", "")
+            .replace("`", "")
+            .replace(Regex("^[-*]\\s+"), "• ")
+        if (cleaned.isBlank()) {
+            if (out.isNotEmpty() && out.last().isNotEmpty()) out.add("")
+        } else {
+            out.add(cleaned)
+        }
+    }
+    while (out.isNotEmpty() && out.last().isEmpty()) {
+        out.removeAt(out.lastIndex)
+    }
+    return out.joinToString("\n")
 }
 
 internal fun formatBytes(bytes: Long): String {
