@@ -244,6 +244,14 @@ data class AccountTaskItem(
     val isDone: Boolean get() = taskStatus == 1
 }
 
+data class ExploreArticleItem(
+    val id: String,
+    val title: String,
+    val author: String = "",
+    val authorId: String = "",
+    val coverImage: String = "",
+)
+
 data class TaskActionResult(
     val success: Boolean,
     val endpointUsed: String,

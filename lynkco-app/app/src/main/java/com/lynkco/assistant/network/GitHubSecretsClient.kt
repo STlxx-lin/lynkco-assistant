@@ -231,6 +231,7 @@ class GitHubSecretsClient(
                 JSONObject().apply {
                     put("enable_sign", true)
                     put("enable_share", true)
+                    put("enable_comment", true)
                     put("enable_coupons", true)
                     put("enable_partner_clockin", true)
                     put("skip_jitter", true)

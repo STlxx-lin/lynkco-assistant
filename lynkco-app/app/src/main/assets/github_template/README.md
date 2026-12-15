@@ -3,11 +3,12 @@
 配套 Android 客户端 `lynkco-app` 使用：手机端登录获取会话后，通过 **GitHub Actions Secrets 公钥加密 API** 一键推送到本仓库，即可在 GitHub 云端每天自动完成：
 
 1. **每日安全签到**（原生 `203760416` + `KeyVault SIGN_IN`，支持 `40002` 密钥轮转重试）
-2. **分享热爱任务**（幂等检测 + `getShareCode` + `reporting?type=99` + `shareReporting`）
-3. **领地伙伴打卡**（幂等检测 + 自动筛选可用门店；无头环境遇极验风控自动温和跳过）
-4. **免费优惠券一键拉取**（扫描推荐与全部分类在架券，永久跳过 Co 积分兑换券）
-5. **自动续期回写保活**（每次刷新 Token 后自动回写最新 `LYNKCO_SESSION` 到 GitHub Secret）
-6. **多渠道结果推送与失效告警**（Job Summary + 7 种可选推送 + Token 失效自动创建/恢复后自动关闭 Issue）
+2. **分享热爱任务**（幂等检测 + 随机文章选取 + `getShareCode` + `reporting?type=99` + `shareReporting`）
+3. **随机文章自动评论**（幂等检测 + 拉取探索文章列表并过滤无效动态 + 随机选文发表评论）
+4. **领地伙伴打卡**（幂等检测 + 自动筛选可用门店；无头环境遇极验风控自动温和跳过）
+5. **免费优惠券一键拉取**（扫描推荐与全部分类在架券，永久跳过 Co 积分兑换券）
+6. **自动续期回写保活**（每次刷新 Token 后自动回写最新 `LYNKCO_SESSION` 到 GitHub Secret）
+7. **多渠道结果推送与失效告警**（Job Summary + 8 种可选推送 + Token 失效自动创建/恢复后自动关闭 Issue）
 
 ---
 

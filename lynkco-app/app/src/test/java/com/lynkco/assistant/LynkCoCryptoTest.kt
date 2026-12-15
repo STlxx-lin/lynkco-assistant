@@ -2,7 +2,9 @@ package com.lynkco.assistant
 
 import com.lynkco.assistant.crypto.LynkCoCrypto
 import com.lynkco.assistant.data.LynkCoSession
+import com.lynkco.assistant.network.LynkCoApiClient
 import com.lynkco.assistant.ui.buildSessionJson
+import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -170,5 +172,27 @@ class LynkCoCryptoTest {
         assertEquals("jwt-g", obj.getString("gric_access_token"))
         assertEquals("dev-g", obj.getString("gric_device_id"))
         assertEquals("uid-g", obj.getString("gric_user_id"))
+    }
+
+    @Test
+    fun parseValidExploreArticlesSkipsNullIdDynamics() {
+        val raw = JSONArray(
+            """
+            [
+              {"id":"2128813715481563136","title":"文章A","author":"车主A","authorId":"101","coverImage":"https://img/a.png"},
+              {"id":null,"ugcId":"8421249882580452039","title":null,"authorId":"102"},
+              {"id":"null","title":"无效占位"},
+              {"id":"","title":"空ID"},
+              {"id":"2129620379755556864","title":"文章B","author":"车主B","authorId":"103","coverImage":"https://img/b.png"}
+            ]
+            """.trimIndent(),
+        )
+        val parsed = LynkCoApiClient.parseValidExploreArticles(raw)
+        assertEquals(2, parsed.size)
+        assertEquals("2128813715481563136", parsed[0].id)
+        assertEquals("文章A", parsed[0].title)
+        assertEquals("2129620379755556864", parsed[1].id)
+        assertEquals("文章B", parsed[1].title)
+        assertTrue(LynkCoApiClient.DEFAULT_COMMENT_POOL.isNotEmpty())
     }
 }

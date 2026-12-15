@@ -784,11 +784,11 @@ private fun TodayTasksSection(
             TaskActionRow(
                 title = "自动发表评论",
                 meta = listOfNotNull(
-                    "首篇推荐文章",
+                    "随机文章评论",
                     commentTask?.rewardText?.takeIf { it.isNotBlank() },
                 ).joinToString(" · "),
                 done = commentDone,
-                actionLabel = "撰写",
+                actionLabel = "发表",
                 busy = isTaskRunning,
                 onAction = onOpenCommentSheet,
             )
@@ -1937,13 +1937,15 @@ private fun AutoCommentBottomSheet(
     onSubmit: (String, String) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    var content by remember { mutableStateOf("领克设计质感在线，日常出行好伙伴！") }
+    val pool = com.lynkco.assistant.network.LynkCoApiClient.DEFAULT_COMMENT_POOL
+    var poolIdx by remember { mutableStateOf((pool.indices).random()) }
+    var content by remember { mutableStateOf(pool[poolIdx]) }
     var articleId by remember { mutableStateOf("") }
 
     GalleryBottomSheet(
         title = "自动发表评论",
         onDismiss = onDismiss,
-        confirmText = "立即评论",
+        confirmText = if (articleId.isBlank()) "随机选文并发布" else "发布评论",
         confirmEnabled = content.isNotBlank(),
         onConfirm = { onSubmit(content.trim(), articleId.trim()) },
     ) {
@@ -1954,12 +1956,29 @@ private fun AutoCommentBottomSheet(
             singleLine = false,
             minLines = 3,
             maxLines = 4,
+            trailing = {
+                Text(
+                    text = "换一句",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = GalleryColors.Accent,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                        ) {
+                            poolIdx = (poolIdx + 1) % pool.size
+                            content = pool[poolIdx]
+                        }
+                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                )
+            },
         )
         GalleryTextField(
-            label = "文章 ID（留空自动取首篇推荐）",
+            label = "文章 ID（留空则拉取文章列表随机选择）",
             value = articleId,
             onValueChange = { articleId = it.filter(Char::isDigit) },
-            placeholder = "留空自动选择",
+            placeholder = "留空随机选择文章",
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
         )
     }

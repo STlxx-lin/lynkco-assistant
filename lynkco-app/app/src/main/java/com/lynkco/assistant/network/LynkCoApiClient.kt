@@ -7,6 +7,7 @@ import com.lynkco.assistant.data.ContinueSignInfo
 import com.lynkco.assistant.data.CouponCenterItem
 import com.lynkco.assistant.data.CouponPullSummary
 import com.lynkco.assistant.data.DashboardData
+import com.lynkco.assistant.data.ExploreArticleItem
 import com.lynkco.assistant.data.GeetestConfig
 import com.lynkco.assistant.data.GeetestResult
 import com.lynkco.assistant.data.LynkCoSession
@@ -27,6 +28,7 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONArray
 import org.json.JSONObject
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
@@ -759,26 +761,38 @@ class LynkCoApiClient(
 
     // ==================== Account Tasks: Auto Share & Comment ====================
 
-    suspend fun getExploreTopArticleId(): String {
+    suspend fun fetchExploreArticles(pageNum: Int = 1, pageSize: Int = 20): List<ExploreArticleItem> {
         val (code, res) = uaaRequest(
             HOST_API_GW_TOC,
             "GET",
-            "/app/explore/home-page/v3/list?pageNum=1&pageSize=5",
+            "/app/explore/home-page/v3/list?pageNum=$pageNum&pageSize=$pageSize",
             includeToken = false,
         )
+        if (code != 200) {
+            throw ApiException("获取探索推荐文章失败: ${res.optString("message", res.toString())}", code)
+        }
         val items = res.optJSONObject("data")
             ?.optJSONObject("queryResult")
             ?.optJSONArray("items")
-        val firstId = items?.optJSONObject(0)?.optString("id").orEmpty()
-        if (code != 200 || firstId.isBlank()) {
-            throw ApiException("获取探索推荐文章失败: ${res.optString("message", res.toString())}", code)
+        return parseValidExploreArticles(items)
+    }
+
+    suspend fun pickRandomExploreArticle(pageSize: Int = 20): ExploreArticleItem {
+        val articles = fetchExploreArticles(pageNum = 1, pageSize = pageSize)
+        if (articles.isNotEmpty()) {
+            return articles.random()
         }
-        return firstId
+        val page2 = fetchExploreArticles(pageNum = 2, pageSize = pageSize)
+        if (page2.isNotEmpty()) {
+            return page2.random()
+        }
+        throw ApiException("未能从探索文章列表获取到可操作的有效文章")
     }
 
     suspend fun performAutoShare(targetArticleId: String? = null): TaskActionResult {
         ensureValidUaaSession()
-        val articleId = targetArticleId?.trim()?.takeIf { it.isNotBlank() } ?: getExploreTopArticleId()
+        val picked = if (targetArticleId.isNullOrBlank()) pickRandomExploreArticle() else null
+        val articleId = targetArticleId?.trim()?.takeIf { it.isNotBlank() } ?: picked!!.id
         val deepLink = "lynkco://wx/?routeUrl=/pages/exploration/article/index.js?id=$articleId"
         val shareUrl = "https://h5.lynkco.com/app-h5/dist/web/pages/exploration/article/index.html" +
             "?id=$articleId&isShare=${URLEncoder.encode(deepLink, "UTF-8")}"
@@ -869,11 +883,9 @@ class LynkCoApiClient(
 
     suspend fun performAutoComment(commentText: String, targetArticleId: String? = null): TaskActionResult {
         ensureValidUaaSession()
-        val text = commentText.trim()
-        if (text.isBlank()) {
-            throw ApiException("评论内容不能为空")
-        }
-        val articleId = targetArticleId?.trim()?.takeIf { it.isNotBlank() } ?: getExploreTopArticleId()
+        val text = commentText.trim().ifBlank { DEFAULT_COMMENT_POOL.random() }
+        val picked = if (targetArticleId.isNullOrBlank()) pickRandomExploreArticle() else null
+        val articleId = targetArticleId?.trim()?.takeIf { it.isNotBlank() } ?: picked!!.id
         val (_, artRes) = uaaRequest(
             HOST_API_GW_TOC,
             "GET",
@@ -882,7 +894,16 @@ class LynkCoApiClient(
         )
         val artData = artRes.optJSONObject("data")?.optJSONObject("data") ?: JSONObject()
         val authorId = artData.optString("authorId")
-        val cover = artData.optString("videoCover").ifBlank { artData.optString("coverUrl") }
+            .takeIf { it.isNotBlank() && !it.equals("null", ignoreCase = true) }
+            ?: picked?.authorId.orEmpty()
+        val cover = artData.optString("videoCover")
+            .takeIf { it.isNotBlank() && !it.equals("null", ignoreCase = true) }
+            ?: artData.optString("coverUrl")
+                .takeIf { it.isNotBlank() && !it.equals("null", ignoreCase = true) }
+            ?: picked?.coverImage.orEmpty()
+        val articleTitle = artData.optString("title")
+            .takeIf { it.isNotBlank() && !it.equals("null", ignoreCase = true) }
+            ?: picked?.title.orEmpty()
 
         val body = JSONObject().apply {
             put("content", text)
@@ -909,10 +930,12 @@ class LynkCoApiClient(
             "&relaCode=$articleId&relaTypeCode=content&pageType=2&additionalRelaCode=undefined"
         val (httpCode, res) = uaaRequest(HOST_API_GW_TOC, "POST", path, bodyJson = body)
         val ok = isUaaBizSuccess(httpCode, res)
+        val titleHint = if (articleTitle.isNotBlank()) "《${articleTitle.take(24)}》($articleId)" else "文章 $articleId"
         val msg = if (ok) {
-            "已在文章 $articleId 发表评论"
+            val prefix = if (picked != null) "已随机选择" else "已在"
+            "$prefix$titleHint 发表评论"
         } else {
-            "评论失败: HTTP $httpCode ${res.optString("code")} ${res.optString("message", res.toString())}"
+            "评论失败 ($titleHint): HTTP $httpCode ${res.optString("code")} ${res.optString("message", res.toString())}"
         }
         sessionStore.appendLog(
             SignAttemptLog(
@@ -923,7 +946,7 @@ class LynkCoApiClient(
                 message = msg,
             ),
         )
-        return TaskActionResult(ok, "/app/explore/home-page/comment/create", msg)
+        return TaskActionResult(ok, "/app/explore/home-page/comment/create", msg, resolvedTargetId = articleId)
     }
 
     suspend fun performPartnerClockIn(
@@ -1509,5 +1532,39 @@ class LynkCoApiClient(
         const val GRIC_HOST_AUTH = "https://gric-api.geely.com"
         const val GRIC_HOST_DEFAULT_TSP = "https://gric-hf-api.geely.com"
         const val LYNKCO_TENANT_ID = "569001643002"
+
+        val DEFAULT_COMMENT_POOL: List<String> = listOf(
+            "领克设计质感在线，日常出行好伙伴！",
+            "分享很用心，给领克车主点赞！",
+            "拍得真不错，领克的颜值和质感一直很能打。",
+            "实用分享已收藏，祝一路平安顺畅！",
+            "领克社区氛围真好，来支持一下精彩内容！",
+            "细节体验写得很真实，感谢车友分享！",
+        )
+
+        internal fun parseValidExploreArticles(items: JSONArray?): List<ExploreArticleItem> {
+            if (items == null) return emptyList()
+            val out = mutableListOf<ExploreArticleItem>()
+            for (i in 0 until items.length()) {
+                val obj = items.optJSONObject(i) ?: continue
+                if (obj.isNull("id")) continue
+                val id = obj.optString("id").trim()
+                if (id.isBlank() || id.equals("null", ignoreCase = true)) continue
+                val title = if (obj.isNull("title")) "" else obj.optString("title").trim()
+                val author = if (obj.isNull("author")) "" else obj.optString("author").trim()
+                val authorId = if (obj.isNull("authorId")) "" else obj.optString("authorId").trim()
+                val coverImage = if (obj.isNull("coverImage")) "" else obj.optString("coverImage").trim()
+                out.add(
+                    ExploreArticleItem(
+                        id = id,
+                        title = title,
+                        author = author,
+                        authorId = authorId,
+                        coverImage = coverImage,
+                    ),
+                )
+            }
+            return out
+        }
     }
 }

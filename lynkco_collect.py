@@ -47,6 +47,7 @@ import hashlib
 import hmac
 import json
 import os
+import random
 import re
 import subprocess
 import sys
@@ -633,12 +634,46 @@ class UAAClient:
             f"/app/explore/home-page/comments/all/query?typeCode=content&relaCode={article_id}&pageNo={page_no}&pageSize={page_size}&pageType=2",
         )
 
+    DEFAULT_COMMENT_POOL: tuple[str, ...] = (
+        "领克设计质感在线，日常出行好伙伴！",
+        "分享很用心，给领克车主点赞！",
+        "拍得真不错，领克的颜值和质感一直很能打。",
+        "实用分享已收藏，祝一路平安顺畅！",
+        "领克社区氛围真好，来支持一下精彩内容！",
+        "细节体验写得很真实，感谢车友分享！",
+    )
+
+    @staticmethod
+    def filter_valid_explore_articles(items: Any) -> list[dict[str, Any]]:
+        if not isinstance(items, list):
+            return []
+        valid: list[dict[str, Any]] = []
+        for it in items:
+            if not isinstance(it, dict):
+                continue
+            raw_id = it.get("id")
+            if raw_id is None:
+                continue
+            art_id = str(raw_id).strip()
+            if not art_id or art_id.lower() == "null":
+                continue
+            valid.append(it)
+        return valid
+
+    def pick_random_explore_article(self, page_size: int = 20) -> dict[str, Any]:
+        for page_num in (1, 2):
+            items = self.get_explore_articles(page_num=page_num, page_size=page_size)
+            valid = self.filter_valid_explore_articles(items)
+            if valid:
+                return random.choice(valid)
+        raise RuntimeError("未能从 /app/explore/home-page/v3/list 获取到有效文章列表")
+
     def auto_share_article(self, article_id: str | None = None) -> dict[str, Any]:
+        picked_title = ""
         if not article_id:
-            items = self.get_explore_articles(page_num=1, page_size=5)
-            if not items:
-                raise RuntimeError("未能从 /app/explore/home-page/v3/list 获取到文章列表")
-            article_id = str(items[0]["id"])
+            picked = self.pick_random_explore_article(page_size=20)
+            article_id = str(picked["id"]).strip()
+            picked_title = str(picked.get("title") or "").strip()
 
         deep = f"lynkco://wx/?routeUrl=/pages/exploration/article/index.js?id={article_id}"
         share_url = (
@@ -694,6 +729,7 @@ class UAAClient:
             )
         return {
             "article_id": article_id,
+            "article_title": picked_title,
             "share_code": share_code,
             "get_share_code": share_code_res,
             "report_type_99": report_99,
@@ -703,17 +739,17 @@ class UAAClient:
 
     def auto_comment_article(self, content: str, article_id: str | None = None) -> dict[str, Any]:
         content = content.strip()
-        if not content:
-            raise ValueError("评论内容不能为空")
+        if not content or content.lower() == "auto":
+            content = random.choice(self.DEFAULT_COMMENT_POOL)
+        picked: dict[str, Any] | None = None
         if not article_id:
-            items = self.get_explore_articles(page_num=1, page_size=5)
-            if not items:
-                raise RuntimeError("未能从 /app/explore/home-page/v3/list 获取到文章列表")
-            article_id = str(items[0]["id"])
+            picked = self.pick_random_explore_article(page_size=20)
+            article_id = str(picked["id"]).strip()
 
         detail = self.get_article_detail(str(article_id))
-        author_id = str(detail.get("authorId") or "")
-        cover = str(detail.get("videoCover") or detail.get("coverUrl") or "")
+        author_id = str(detail.get("authorId") or (picked or {}).get("authorId") or "")
+        cover = str(detail.get("videoCover") or detail.get("coverUrl") or (picked or {}).get("coverImage") or "")
+        title = str(detail.get("title") or (picked or {}).get("title") or "")
         body = {
             "content": content,
             "insideMessage": {
@@ -733,7 +769,7 @@ class UAAClient:
             f"&relaCode={article_id}&relaTypeCode=content&pageType=2&additionalRelaCode=undefined"
         )
         res = self.request(HOST_API_GW_TOC, "POST", path, body=body)
-        return {"article_id": article_id, "response": res}
+        return {"article_id": article_id, "article_title": title, "content": content, "response": res}
 
     def delete_comment(self, comment_id: str, type_code: str = "content") -> dict[str, Any]:
         return self.request(
@@ -1634,6 +1670,15 @@ def run_selftest() -> int:
     cpn_hdr, cpn_sts = build_uaa_signature("POST", "/app/coupon/receive?couponCode=abc&couponId=123", "1700000000000", "nonce-3")
     assert "X-Ca-Signature" in cpn_hdr and "couponCode=abc&couponId=123" in cpn_sts
 
+    # 7. Verify explore article list filtering skips null-id UGC dynamics
+    valid_arts = UAAClient.filter_valid_explore_articles([
+        {"id": "2128813715481563136", "title": "有效文章 A"},
+        {"id": None, "ugcId": "8421249882580452039", "title": None},
+        {"id": "null", "title": "占位"},
+        {"id": "2129620379755556864", "title": "有效文章 B"},
+    ])
+    assert [a["id"] for a in valid_arts] == ["2128813715481563136", "2129620379755556864"]
+
     print("SELFTEST PASS: AES-128-CBC VIN + GRIC v2.1 HMAC-SHA256 + UAA H5/Native(203760416) + SIGN_IN + Task/Coupon APIs 全部通过。")
     return 0
 
@@ -1669,8 +1714,8 @@ def main() -> int:
     parser.add_argument("--do-sign", action="store_true", help="若今日未签到则顺带执行一次签到")
     parser.add_argument("--list-tasks", action="store_true", help="查询并打印账号能量体与积分任务清单")
     parser.add_argument("--do-share", action="store_true", help="自动执行文章分享+被浏览上报（完成分享热爱任务）")
-    parser.add_argument("--do-comment", default="", help="自动对指定/推荐文章发表一条评论")
-    parser.add_argument("--target-id", default="", help="指定自动分享/评论的目标文章 ID（留空自动取推荐首篇）")
+    parser.add_argument("--do-comment", default="", help="自动对指定/随机文章发表一条评论（传 auto 则随机选预设文案）")
+    parser.add_argument("--target-id", default="", help="指定自动分享/评论的目标文章 ID（留空从文章列表随机选择）")
     parser.add_argument("--do-partner-clockin", action="store_true", help="自动查询可用领地伙伴并提交一次扫码打卡评价")
     parser.add_argument("--partner-id", default="", help="指定领地伙伴门店 hbId（留空自动筛选可用门店）")
     parser.add_argument("--list-coupons", action="store_true", help="拉取并打印领券中心全部在架优惠券及可领状态")

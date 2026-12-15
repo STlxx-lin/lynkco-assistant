@@ -18,6 +18,10 @@ on:
         description: '执行分享热爱任务'
         type: boolean
         default: true
+      enable_comment:
+        description: '执行随机文章自动评论任务'
+        type: boolean
+        default: true
       enable_coupons:
         description: '一键拉取免费优惠券（跳过积分券）'
         type: boolean
@@ -64,6 +68,7 @@ jobs:
           LYNKCO_SECRET_NAME: LYNKCO_SESSION
           ENABLE_SIGN: ${{ github.event_name == 'workflow_dispatch' && inputs.enable_sign || 'true' }}
           ENABLE_SHARE: ${{ github.event_name == 'workflow_dispatch' && inputs.enable_share || 'true' }}
+          ENABLE_COMMENT: ${{ github.event_name == 'workflow_dispatch' && inputs.enable_comment || 'true' }}
           ENABLE_COUPONS: ${{ github.event_name == 'workflow_dispatch' && inputs.enable_coupons || 'true' }}
           ENABLE_PARTNER_CLOCKIN: ${{ github.event_name == 'workflow_dispatch' && inputs.enable_partner_clockin || 'true' }}
           SKIP_JITTER: ${{ github.event_name == 'workflow_dispatch' && inputs.skip_jitter || 'false' }}

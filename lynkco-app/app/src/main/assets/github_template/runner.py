@@ -486,17 +486,56 @@ class LynkCoRunnerClient:
                         status_map[name] = status_map.get(name, False) or done
         return status_map
 
+    DEFAULT_COMMENT_POOL: tuple[str, ...] = (
+        "领克设计质感在线，日常出行好伙伴！",
+        "分享很用心，给领克车主点赞！",
+        "拍得真不错，领克的颜值和质感一直很能打。",
+        "实用分享已收藏，祝一路平安顺畅！",
+        "领克社区氛围真好，来支持一下精彩内容！",
+        "细节体验写得很真实，感谢车友分享！",
+    )
+
+    @staticmethod
+    def filter_valid_explore_articles(items: Any) -> list[dict[str, Any]]:
+        if not isinstance(items, list):
+            return []
+        valid: list[dict[str, Any]] = []
+        for it in items:
+            if not isinstance(it, dict):
+                continue
+            raw_id = it.get("id")
+            if raw_id is None:
+                continue
+            art_id = str(raw_id).strip()
+            if not art_id or art_id.lower() == "null":
+                continue
+            valid.append(it)
+        return valid
+
+    def pick_random_explore_article(self, page_size: int = 20) -> dict[str, Any] | None:
+        for page_num in (1, 2):
+            feed = self.request(
+                HOST_API_GW_TOC,
+                "GET",
+                f"/app/explore/home-page/v3/list?pageNum={page_num}&pageSize={page_size}",
+                include_token=False,
+            )
+            items = ((feed.get("data") or {}).get("queryResult") or {}).get("items")
+            valid = self.filter_valid_explore_articles(items)
+            if valid:
+                return random.choice(valid)
+        return None
+
     # ---------------- 2. 自动分享热爱 ----------------
     def run_auto_share(self, task_map: dict[str, bool]) -> dict[str, Any]:
         for name, done in task_map.items():
             if "分享热爱" in name and done:
                 return {"status": "skipped", "message": "今日「分享热爱」任务已完成，幂等跳过"}
 
-        feed = self.request(HOST_API_GW_TOC, "GET", "/app/explore/home-page/v3/list?pageNum=1&pageSize=5")
-        items = ((feed.get("data") or {}).get("queryResult") or {}).get("items") or []
-        if not items:
-            return {"status": "failed", "message": "未能获取探索推荐文章"}
-        article_id = str(items[0]["id"])
+        picked = self.pick_random_explore_article(page_size=20)
+        if not picked:
+            return {"status": "failed", "message": "未能从探索文章列表获取有效文章"}
+        article_id = str(picked["id"]).strip()
 
         deep = f"lynkco://wx/?routeUrl=/pages/exploration/article/index.js?id={article_id}"
         share_url = (
@@ -557,6 +596,62 @@ class LynkCoRunnerClient:
             "status": "failed",
             "message": f"分享上报异常 (rep99={rep99.get('code')}, shareCode={'ok' if share_code else 'empty'}, view={view_ok})",
         }
+
+    # ---------------- 2.5 随机文章自动评论 ----------------
+    def run_auto_comment(self, task_map: dict[str, bool], content: str = "") -> dict[str, Any]:
+        for name, done in task_map.items():
+            if "评论" in name and done:
+                return {"status": "skipped", "message": "今日「发表评论」任务已完成，幂等跳过"}
+
+        picked = self.pick_random_explore_article(page_size=20)
+        if not picked:
+            return {"status": "failed", "message": "未能从探索文章列表获取有效文章"}
+
+        article_id = str(picked["id"]).strip()
+        picked_title = str(picked.get("title") or "").strip()
+        picked_author = str(picked.get("authorId") or "").strip()
+        picked_cover = str(picked.get("coverImage") or "").strip()
+
+        detail_res = self.request(
+            HOST_API_GW_TOC,
+            "GET",
+            f"/app/explore/home-page/article/content/{article_id}?typeCode=content",
+            include_token=False,
+        )
+        detail = ((detail_res.get("data") or {}).get("data")) or {}
+        if not isinstance(detail, dict):
+            detail = {}
+        author_id = str(detail.get("authorId") or picked_author or "").strip()
+        cover = str(detail.get("videoCover") or detail.get("coverUrl") or picked_cover or "").strip()
+        title = str(detail.get("title") or picked_title or "").strip()
+
+        text = content.strip() or random.choice(self.DEFAULT_COMMENT_POOL)
+        body = {
+            "content": text,
+            "insideMessage": {
+                "accountId": author_id,
+                "param": {
+                    "contentType": "文章",
+                    "contentTitle": text[:50],
+                    "baseContent": cover,
+                    "baseType": 1,
+                },
+            },
+            "insideMessageJumpUrl": f"pages/exploration/article/index.js?pageCode=LYNKCO_APP_1019&id={article_id}",
+        }
+        path = (
+            "/app/explore/home-page/comment/create"
+            f"?displayParentId=0&isPublishLocation=false&logicalParentId=0"
+            f"&relaCode={article_id}&relaTypeCode=content&pageType=2&additionalRelaCode=undefined"
+        )
+        res = self.request(HOST_API_GW_TOC, "POST", path, body=body)
+        code_str = str(res.get("code") or "")
+        title_hint = f"《{title[:24]}》({article_id})" if title else f"article={article_id}"
+        if code_str == "success":
+            return {"status": "ok", "message": f"已随机选文发表评论 ({title_hint})"}
+        if "validate" in code_str:
+            return {"status": "warn", "message": f"发表评论触发极验风控 ({code_str})，本次跳过"}
+        return {"status": "failed", "message": f"发表评论失败 ({title_hint}): {code_str} {res.get('message', '')}".strip()}
 
     # ---------------- 3. 自动领地伙伴打卡 ----------------
     def run_partner_clockin(self, task_map: dict[str, bool], content: str) -> dict[str, Any]:
@@ -1037,7 +1132,17 @@ def run_selftest() -> int:
     assert LynkCoRunnerClient.is_free_claimable_coupon(free_item) is True
     assert LynkCoRunnerClient.is_free_claimable_coupon(paid_item) is False
 
-    # 4. PyNaCl SealedBox round-trip test
+    # 4. Explore article list valid filter (skip null-id UGC dynamics)
+    mixed_feed = [
+        {"id": "2128813715481563136", "title": "有效文章 A", "origin": 1},
+        {"id": None, "ugcId": "8421249882580452039", "title": None, "origin": 2},
+        {"id": "null", "title": "无效占位"},
+        {"id": "2129620379755556864", "title": "有效文章 B", "origin": 1},
+    ]
+    valid_articles = LynkCoRunnerClient.filter_valid_explore_articles(mixed_feed)
+    assert [a["id"] for a in valid_articles] == ["2128813715481563136", "2129620379755556864"]
+
+    # 5. PyNaCl SealedBox round-trip test
     from nacl import encoding, public
 
     sk = public.PrivateKey.generate()
@@ -1116,8 +1221,10 @@ def main() -> int:
 
     enable_sign = _env_bool("ENABLE_SIGN", True)
     enable_share = _env_bool("ENABLE_SHARE", True)
+    enable_comment = _env_bool("ENABLE_COMMENT", True)
     enable_coupons = _env_bool("ENABLE_COUPONS", True)
     enable_partner = _env_bool("ENABLE_PARTNER_CLOCKIN", True)
+    comment_content = os.environ.get("COMMENT_CONTENT", "").strip()
     partner_content = os.environ.get("PARTNER_CLOCKIN_CONTENT", "环境不错，领克车主到店打卡体验很好！").strip()
 
     results: list[tuple[str, dict[str, Any]]] = []
@@ -1125,10 +1232,13 @@ def main() -> int:
     if enable_sign:
         results.append(("每日安全签到", client.run_daily_sign()))
 
-    task_map = client.get_task_status_map() if (enable_share or enable_partner) else {}
+    task_map = client.get_task_status_map() if (enable_share or enable_comment or enable_partner) else {}
 
     if enable_share:
         results.append(("分享热爱任务", client.run_auto_share(task_map)))
+
+    if enable_comment:
+        results.append(("随机文章评论", client.run_auto_comment(task_map, comment_content)))
 
     if enable_partner:
         results.append(("领地伙伴打卡", client.run_partner_clockin(task_map, partner_content)))
