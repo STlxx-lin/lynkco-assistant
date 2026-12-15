@@ -15,6 +15,7 @@ import com.lynkco.assistant.network.ApiException
 import com.lynkco.assistant.network.LynkCoApiClient
 import com.lynkco.assistant.util.Notifier
 import java.time.Duration
+import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import java.util.concurrent.TimeUnit
@@ -37,17 +38,33 @@ class AutoSignWorker(
         val api = LynkCoApiClient(store)
         return try {
             val res = api.performAutoSignIn("定时后台任务")
+            val latestSession = store.load()
+            val todayStr = LocalDate.now().toString()
+            val commentNote = if (latestSession.autoCommentEnabled && latestSession.lastAutoCommentDate != todayStr) {
+                runCatching { api.performAutoComment("") }
+                    .getOrNull()
+                    ?.let { if (it.success) " · 已自动发评" else "" }
+                    .orEmpty()
+            } else {
+                ""
+            }
             if (res.signedNow) {
                 Notifier.notifySignEvent(
                     applicationContext,
                     "领克每日签到成功",
-                    "${res.message} ${res.rewardSummary}".trim(),
+                    "${res.message} ${res.rewardSummary}$commentNote".trim(),
                 )
             } else if (!res.alreadySigned) {
                 Notifier.notifySignEvent(
                     applicationContext,
                     "领克自动签到失败",
                     res.message,
+                )
+            } else if (commentNote.isNotBlank()) {
+                Notifier.notifySignEvent(
+                    applicationContext,
+                    "领克自动评论完成",
+                    "已从探索文章列表随机选文并发表评论",
                 )
             }
             Result.success()

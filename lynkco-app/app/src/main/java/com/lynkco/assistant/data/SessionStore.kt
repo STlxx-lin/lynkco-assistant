@@ -166,6 +166,9 @@ class SessionStore(context: Context) {
             put("lastUpdateCheckMs", s.lastUpdateCheckMs)
             put("ignoredUpdateTag", s.ignoredUpdateTag)
             put("updateMirrorPrefix", s.updateMirrorPrefix)
+            put("autoCommentEnabled", s.autoCommentEnabled)
+            put("autoCommentLines", s.autoCommentLines)
+            put("lastAutoCommentDate", s.lastAutoCommentDate)
         }.toString()
     }
 
@@ -225,6 +228,9 @@ class SessionStore(context: Context) {
             lastUpdateCheckMs = obj.optLong("lastUpdateCheckMs", 0L),
             ignoredUpdateTag = obj.optString("ignoredUpdateTag"),
             updateMirrorPrefix = obj.optString("updateMirrorPrefix"),
+            autoCommentEnabled = obj.optBoolean("autoCommentEnabled", false),
+            autoCommentLines = obj.optString("autoCommentLines"),
+            lastAutoCommentDate = obj.optString("lastAutoCommentDate"),
         )
     }
 

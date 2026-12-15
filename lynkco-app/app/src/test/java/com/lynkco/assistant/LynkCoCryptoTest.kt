@@ -194,5 +194,10 @@ class LynkCoCryptoTest {
         assertEquals("2129620379755556864", parsed[1].id)
         assertEquals("文章B", parsed[1].title)
         assertTrue(LynkCoApiClient.DEFAULT_COMMENT_POOL.isNotEmpty())
+        assertEquals(
+            listOf("文案一", "文案二"),
+            LynkCoApiClient.resolveCommentPool("  文案一 \n\n 文案二  "),
+        )
+        assertEquals(LynkCoApiClient.DEFAULT_COMMENT_POOL, LynkCoApiClient.resolveCommentPool("   \n  "))
     }
 }

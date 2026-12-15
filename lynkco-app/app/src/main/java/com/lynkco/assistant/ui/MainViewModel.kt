@@ -655,6 +655,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         cloudBackupEnabled: Boolean,
         cloudBackupHour: Int,
         cloudBackupMinute: Int,
+        autoCommentEnabled: Boolean,
+        autoCommentLines: String,
     ) {
         val updated = store.load().copy(
             autoSignEnabled = localEnabled,
@@ -665,6 +667,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             githubBackupEnabled = cloudBackupEnabled,
             githubBackupHour = cloudBackupHour.coerceIn(0, 23),
             githubBackupMinute = cloudBackupMinute.coerceIn(0, 59),
+            autoCommentEnabled = autoCommentEnabled,
+            autoCommentLines = autoCommentLines.trim(),
         )
         store.save(updated)
         AutoSignWorker.schedule(getApplication(), updated.autoSignEnabled, updated.autoSignHour, updated.autoSignMinute)

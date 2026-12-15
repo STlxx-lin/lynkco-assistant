@@ -883,7 +883,9 @@ class LynkCoApiClient(
 
     suspend fun performAutoComment(commentText: String, targetArticleId: String? = null): TaskActionResult {
         ensureValidUaaSession()
-        val text = commentText.trim().ifBlank { DEFAULT_COMMENT_POOL.random() }
+        val text = commentText.trim().ifBlank {
+            resolveCommentPool(sessionStore.load().autoCommentLines).random()
+        }
         val picked = if (targetArticleId.isNullOrBlank()) pickRandomExploreArticle() else null
         val articleId = targetArticleId?.trim()?.takeIf { it.isNotBlank() } ?: picked!!.id
         val (_, artRes) = uaaRequest(
@@ -930,6 +932,13 @@ class LynkCoApiClient(
             "&relaCode=$articleId&relaTypeCode=content&pageType=2&additionalRelaCode=undefined"
         val (httpCode, res) = uaaRequest(HOST_API_GW_TOC, "POST", path, bodyJson = body)
         val ok = isUaaBizSuccess(httpCode, res)
+        if (ok) {
+            val todayStr = LocalDate.now().toString()
+            val cur = sessionStore.load()
+            if (cur.lastAutoCommentDate != todayStr) {
+                sessionStore.save(cur.copy(lastAutoCommentDate = todayStr))
+            }
+        }
         val titleHint = if (articleTitle.isNotBlank()) "《${articleTitle.take(24)}》($articleId)" else "文章 $articleId"
         val msg = if (ok) {
             val prefix = if (picked != null) "已随机选择" else "已在"
@@ -1541,6 +1550,14 @@ class LynkCoApiClient(
             "领克社区氛围真好，来支持一下精彩内容！",
             "细节体验写得很真实，感谢车友分享！",
         )
+
+        internal fun resolveCommentPool(customLines: String): List<String> {
+            val custom = customLines
+                .lines()
+                .map { it.trim() }
+                .filter { it.isNotBlank() }
+            return if (custom.isNotEmpty()) custom else DEFAULT_COMMENT_POOL
+        }
 
         internal fun parseValidExploreArticles(items: JSONArray?): List<ExploreArticleItem> {
             if (items == null) return emptyList()

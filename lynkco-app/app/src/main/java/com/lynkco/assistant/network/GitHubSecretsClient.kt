@@ -202,7 +202,8 @@ class GitHubSecretsClient(
         }
 
         val scheduleDesc = buildScheduleSummary(session)
-        val msg = "已一键部署 ${deployed.size} 个云端脚本文件到 $repo（定时：$scheduleDesc）"
+        val commentDesc = if (session.autoCommentEnabled) "自动评论：开启" else "自动评论：关闭"
+        val msg = "已一键部署 ${deployed.size} 个云端脚本文件到 $repo（定时：$scheduleDesc；$commentDesc）"
         logResult("部署云端脚本", "/repos/$repo/contents", true, msg)
         GitHubSyncResult(true, msg, deployed)
     }
@@ -231,7 +232,7 @@ class GitHubSecretsClient(
                 JSONObject().apply {
                     put("enable_sign", true)
                     put("enable_share", true)
-                    put("enable_comment", true)
+                    put("enable_comment", session.autoCommentEnabled)
                     put("enable_coupons", true)
                     put("enable_partner_clockin", true)
                     put("skip_jitter", true)
@@ -437,14 +438,42 @@ class GitHubSecretsClient(
                 append("    # SCHEDULE_END")
             }
 
+            var rendered = templateYaml
             val startMarker = "    # SCHEDULE_START"
             val endMarker = "    # SCHEDULE_END"
-            val startIdx = templateYaml.indexOf(startMarker)
-            val endIdx = templateYaml.indexOf(endMarker)
+            val startIdx = rendered.indexOf(startMarker)
+            val endIdx = rendered.indexOf(endMarker)
             if (startIdx >= 0 && endIdx > startIdx) {
-                return templateYaml.substring(0, startIdx) + block + templateYaml.substring(endIdx + endMarker.length)
+                rendered = rendered.substring(0, startIdx) + block + rendered.substring(endIdx + endMarker.length)
             }
-            return templateYaml
+
+            val commentEnabledStr = if (session.autoCommentEnabled) "true" else "false"
+            val normalizedLines = session.autoCommentLines
+                .lines()
+                .map { it.trim() }
+                .filter { it.isNotBlank() }
+                .joinToString("\n")
+            val commentB64 = if (normalizedLines.isNotBlank()) {
+                Base64.getEncoder().encodeToString(normalizedLines.toByteArray(StandardCharsets.UTF_8))
+            } else {
+                ""
+            }
+            val commentBlock = buildString {
+                appendLine("          # COMMENT_CONFIG_START")
+                appendLine("          ENABLE_COMMENT: \${{ (github.event_name == 'workflow_dispatch' && format('{0}', inputs.enable_comment)) || '$commentEnabledStr' }}")
+                appendLine("          COMMENT_CONTENT_B64: '$commentB64'")
+                appendLine("          COMMENT_PRIMARY_CRON: '$pCron'")
+                appendLine("          COMMENT_ONLY_PRIMARY: 'true'")
+                append("          # COMMENT_CONFIG_END")
+            }
+            val cmtStart = "          # COMMENT_CONFIG_START"
+            val cmtEnd = "          # COMMENT_CONFIG_END"
+            val cmtStartIdx = rendered.indexOf(cmtStart)
+            val cmtEndIdx = rendered.indexOf(cmtEnd)
+            if (cmtStartIdx >= 0 && cmtEndIdx > cmtStartIdx) {
+                rendered = rendered.substring(0, cmtStartIdx) + commentBlock + rendered.substring(cmtEndIdx + cmtEnd.length)
+            }
+            return rendered
         }
 
         private fun nowStr(): String = LocalDateTime.now().format(TS_FMT)

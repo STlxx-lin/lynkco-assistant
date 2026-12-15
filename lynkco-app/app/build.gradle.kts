@@ -11,8 +11,8 @@ android {
         applicationId = "com.lynkco.assistant"
         minSdk = 26
         targetSdk = 34
-        versionCode = 12
-        versionName = "1.3.5"
+        versionCode = 13
+        versionName = "1.3.6"
         buildConfigField("String", "UPDATE_REPO", "\"STlxx-lin/lynkco-assistant\"")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"

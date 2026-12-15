@@ -39,6 +39,9 @@ data class LynkCoSession(
     val lastUpdateCheckMs: Long = 0L,
     val ignoredUpdateTag: String = "",
     val updateMirrorPrefix: String = "",
+    val autoCommentEnabled: Boolean = false,
+    val autoCommentLines: String = "",
+    val lastAutoCommentDate: String = "",
 ) {
     companion object {
         // 默认避开 GitHub Actions 高峰时段（UTC 00:xx / 12:xx，即北京时间 08:xx / 20:xx）及整 5 分钟刻度

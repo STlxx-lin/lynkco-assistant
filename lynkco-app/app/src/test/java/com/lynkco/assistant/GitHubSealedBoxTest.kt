@@ -142,4 +142,44 @@ class GitHubSealedBoxTest {
         assertEquals(true, GitHubSecretsClient.isGitHubSchedulePeak(20, 15))
         assertEquals(true, GitHubSecretsClient.isGitHubSchedulePeak(9, 15))
     }
+
+    @Test
+    fun renderWorkflowYamlWritesConfigurableCommentBlock() {
+        val tpl = """
+            on:
+              schedule:
+                # SCHEDULE_START
+                - cron: '17 1 * * *'
+                # SCHEDULE_END
+            jobs:
+              daily-tasks:
+                steps:
+                  - env:
+                      # COMMENT_CONFIG_START
+                      ENABLE_COMMENT: 'false'
+                      COMMENT_CONTENT_B64: ''
+                      # COMMENT_CONFIG_END
+        """.trimIndent()
+
+        val disabled = GitHubSecretsClient.renderWorkflowYaml(
+            tpl,
+            LynkCoSession(autoCommentEnabled = false),
+        )
+        assertEquals(true, disabled.contains("|| 'false' }}"))
+        assertEquals(true, disabled.contains("COMMENT_CONTENT_B64: ''"))
+
+        val enabled = GitHubSecretsClient.renderWorkflowYaml(
+            tpl,
+            LynkCoSession(
+                githubPrimaryHour = 9,
+                githubPrimaryMinute = 17,
+                autoCommentEnabled = true,
+                autoCommentLines = "第一条文案\n\n第二条文案",
+            ),
+        )
+        val expectedB64 = Base64.getEncoder().encodeToString("第一条文案\n第二条文案".toByteArray(StandardCharsets.UTF_8))
+        assertEquals(true, enabled.contains("|| 'true' }}"))
+        assertEquals(true, enabled.contains("COMMENT_CONTENT_B64: '$expectedB64'"))
+        assertEquals(true, enabled.contains("COMMENT_PRIMARY_CRON: '17 1 * * *'"))
+    }
 }

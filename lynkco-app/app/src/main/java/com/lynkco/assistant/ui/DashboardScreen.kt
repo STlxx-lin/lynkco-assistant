@@ -156,6 +156,7 @@ fun DashboardScreen(
 
     if (showCommentSheet) {
         AutoCommentBottomSheet(
+            customCommentLines = state.session.autoCommentLines,
             onSubmit = { text, artId ->
                 showCommentSheet = false
                 onCommentTask(text, artId.ifBlank { null })
@@ -640,6 +641,7 @@ private fun TodayTabContent(
             // Core Interactive Zone: 今日代办
             TodayTasksSection(
                 dash = dash,
+                session = state.session,
                 isSigning = state.isSigning,
                 isTaskRunning = state.isTaskRunning,
                 onSignNow = onSignNow,
@@ -721,6 +723,7 @@ private fun WeekRollingStrip(
 @Composable
 private fun TodayTasksSection(
     dash: DashboardData,
+    session: com.lynkco.assistant.data.LynkCoSession,
     isSigning: Boolean,
     isTaskRunning: Boolean,
     onSignNow: () -> Unit,
@@ -743,11 +746,18 @@ private fun TodayTasksSection(
         dailyTasks.filter { it.taskId !in coreIds }
     }
 
+    val todayStr = remember { LocalDate.now().toString() }
     val signDone = dash.signToday.isSigned || (signTask?.isDone == true)
     val shareDone = shareTask?.isDone == true
-    val commentDone = commentTask?.isDone == true
+    val commentFeaturedDone = commentTask?.isDone == true
+    val commentDone = commentFeaturedDone || session.lastAutoCommentDate == todayStr
     val partnerDone = partnerTask?.isDone == true
-    val pendingCount = listOf(signDone, shareDone, commentDone, partnerDone).count { !it }
+    val trackedStatuses = if (session.autoCommentEnabled) {
+        listOf(signDone, shareDone, commentDone, partnerDone)
+    } else {
+        listOf(signDone, shareDone, partnerDone)
+    }
+    val pendingCount = trackedStatuses.count { !it }
     var expandExtras by remember { mutableStateOf(false) }
 
     Column(modifier = Modifier.fillMaxWidth()) {
@@ -783,10 +793,12 @@ private fun TodayTasksSection(
             GalleryHairline()
             TaskActionRow(
                 title = "自动发表评论",
-                meta = listOfNotNull(
-                    "随机文章评论",
-                    commentTask?.rewardText?.takeIf { it.isNotBlank() },
-                ).joinToString(" · "),
+                meta = when {
+                    commentFeaturedDone -> "评论已加精 · ${commentTask?.rewardText.orEmpty()}".trimEnd(' ', '·')
+                    commentDone -> "今日已发评 · 官奖需被加精"
+                    session.autoCommentEnabled -> "随机文章评论 · 自动已开启"
+                    else -> "随机文章评论 · 手动触发（可在定时策略开启）"
+                },
                 done = commentDone,
                 actionLabel = "发表",
                 busy = isTaskRunning,
@@ -1934,12 +1946,15 @@ private fun LogRow(log: SignAttemptLog) {
 
 @Composable
 private fun AutoCommentBottomSheet(
+    customCommentLines: String,
     onSubmit: (String, String) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val pool = com.lynkco.assistant.network.LynkCoApiClient.DEFAULT_COMMENT_POOL
-    var poolIdx by remember { mutableStateOf((pool.indices).random()) }
-    var content by remember { mutableStateOf(pool[poolIdx]) }
+    val pool = remember(customCommentLines) {
+        com.lynkco.assistant.network.LynkCoApiClient.resolveCommentPool(customCommentLines)
+    }
+    var poolIdx by remember(pool) { mutableStateOf((pool.indices).random()) }
+    var content by remember(pool) { mutableStateOf(pool[poolIdx]) }
     var articleId by remember { mutableStateOf("") }
 
     GalleryBottomSheet(

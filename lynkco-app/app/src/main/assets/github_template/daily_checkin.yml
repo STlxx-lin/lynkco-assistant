@@ -19,9 +19,9 @@ on:
         type: boolean
         default: true
       enable_comment:
-        description: '执行随机文章自动评论任务'
+        description: '执行随机文章自动评论任务（默认关闭，可在 App 定时策略中配置开启）'
         type: boolean
-        default: true
+        default: false
       enable_coupons:
         description: '一键拉取免费优惠券（跳过积分券）'
         type: boolean
@@ -66,12 +66,19 @@ jobs:
           GH_PAT: ${{ secrets.GH_PAT }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           LYNKCO_SECRET_NAME: LYNKCO_SESSION
-          ENABLE_SIGN: ${{ github.event_name == 'workflow_dispatch' && inputs.enable_sign || 'true' }}
-          ENABLE_SHARE: ${{ github.event_name == 'workflow_dispatch' && inputs.enable_share || 'true' }}
-          ENABLE_COMMENT: ${{ github.event_name == 'workflow_dispatch' && inputs.enable_comment || 'true' }}
-          ENABLE_COUPONS: ${{ github.event_name == 'workflow_dispatch' && inputs.enable_coupons || 'true' }}
-          ENABLE_PARTNER_CLOCKIN: ${{ github.event_name == 'workflow_dispatch' && inputs.enable_partner_clockin || 'true' }}
-          SKIP_JITTER: ${{ github.event_name == 'workflow_dispatch' && inputs.skip_jitter || 'false' }}
+          ENABLE_SIGN: ${{ (github.event_name == 'workflow_dispatch' && format('{0}', inputs.enable_sign)) || 'true' }}
+          ENABLE_SHARE: ${{ (github.event_name == 'workflow_dispatch' && format('{0}', inputs.enable_share)) || 'true' }}
+          # COMMENT_CONFIG_START
+          ENABLE_COMMENT: ${{ (github.event_name == 'workflow_dispatch' && format('{0}', inputs.enable_comment)) || 'false' }}
+          COMMENT_CONTENT_B64: ''
+          COMMENT_PRIMARY_CRON: '17 1 * * *'
+          COMMENT_ONLY_PRIMARY: 'true'
+          # COMMENT_CONFIG_END
+          GITHUB_EVENT_NAME: ${{ github.event_name }}
+          GITHUB_EVENT_SCHEDULE: ${{ github.event.schedule }}
+          ENABLE_COUPONS: ${{ (github.event_name == 'workflow_dispatch' && format('{0}', inputs.enable_coupons)) || 'true' }}
+          ENABLE_PARTNER_CLOCKIN: ${{ (github.event_name == 'workflow_dispatch' && format('{0}', inputs.enable_partner_clockin)) || 'true' }}
+          SKIP_JITTER: ${{ (github.event_name == 'workflow_dispatch' && format('{0}', inputs.skip_jitter)) || 'false' }}
           MAX_JITTER_SECONDS: '180'
           # 可选推送渠道（按需在仓库 Secrets 中配置即可生效）
           BARK_URL: ${{ secrets.BARK_URL }}

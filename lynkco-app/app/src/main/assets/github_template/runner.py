@@ -597,11 +597,43 @@ class LynkCoRunnerClient:
             "message": f"分享上报异常 (rep99={rep99.get('code')}, shareCode={'ok' if share_code else 'empty'}, view={view_ok})",
         }
 
+    @classmethod
+    def resolve_comment_pool(cls, content: str = "", content_b64: str = "") -> list[str]:
+        candidates: list[str] = []
+        b64 = (content_b64 or "").strip()
+        if b64:
+            try:
+                decoded = base64.b64decode(b64).decode("utf-8")
+                candidates = [ln.strip() for ln in decoded.splitlines() if ln.strip()]
+            except Exception:
+                candidates = []
+        if not candidates and content:
+            candidates = [ln.strip() for ln in content.splitlines() if ln.strip()]
+        return candidates if candidates else list(cls.DEFAULT_COMMENT_POOL)
+
     # ---------------- 2.5 随机文章自动评论 ----------------
-    def run_auto_comment(self, task_map: dict[str, bool], content: str = "") -> dict[str, Any]:
+    def run_auto_comment(
+        self,
+        task_map: dict[str, bool],
+        content: str = "",
+        content_b64: str = "",
+        event_name: str = "",
+        event_schedule: str = "",
+        primary_cron: str = "",
+        only_primary: bool = True,
+    ) -> dict[str, Any]:
         for name, done in task_map.items():
             if "评论" in name and done:
-                return {"status": "skipped", "message": "今日「发表评论」任务已完成，幂等跳过"}
+                return {"status": "skipped", "message": "今日「评论加精」任务已完成，幂等跳过"}
+
+        if (
+            only_primary
+            and event_name == "schedule"
+            and primary_cron
+            and event_schedule
+            and event_schedule.strip() != primary_cron.strip()
+        ):
+            return {"status": "skipped", "message": "补漏时段跳过自动评论（仅主定时执行，防每日重复刷评）"}
 
         picked = self.pick_random_explore_article(page_size=20)
         if not picked:
@@ -625,7 +657,8 @@ class LynkCoRunnerClient:
         cover = str(detail.get("videoCover") or detail.get("coverUrl") or picked_cover or "").strip()
         title = str(detail.get("title") or picked_title or "").strip()
 
-        text = content.strip() or random.choice(self.DEFAULT_COMMENT_POOL)
+        pool = self.resolve_comment_pool(content=content, content_b64=content_b64)
+        text = random.choice(pool)
         body = {
             "content": text,
             "insideMessage": {
@@ -1142,6 +1175,11 @@ def run_selftest() -> int:
     valid_articles = LynkCoRunnerClient.filter_valid_explore_articles(mixed_feed)
     assert [a["id"] for a in valid_articles] == ["2128813715481563136", "2129620379755556864"]
 
+    # 4.5 Custom comment pool resolution (Base64 multi-line + default fallback)
+    custom_b64 = base64.b64encode("自定义文案一\n\n自定义文案二".encode("utf-8")).decode("ascii")
+    assert LynkCoRunnerClient.resolve_comment_pool(content_b64=custom_b64) == ["自定义文案一", "自定义文案二"]
+    assert len(LynkCoRunnerClient.resolve_comment_pool()) >= 3
+
     # 5. PyNaCl SealedBox round-trip test
     from nacl import encoding, public
 
@@ -1221,10 +1259,15 @@ def main() -> int:
 
     enable_sign = _env_bool("ENABLE_SIGN", True)
     enable_share = _env_bool("ENABLE_SHARE", True)
-    enable_comment = _env_bool("ENABLE_COMMENT", True)
+    enable_comment = _env_bool("ENABLE_COMMENT", False)
     enable_coupons = _env_bool("ENABLE_COUPONS", True)
     enable_partner = _env_bool("ENABLE_PARTNER_CLOCKIN", True)
     comment_content = os.environ.get("COMMENT_CONTENT", "").strip()
+    comment_content_b64 = os.environ.get("COMMENT_CONTENT_B64", "").strip()
+    comment_primary_cron = os.environ.get("COMMENT_PRIMARY_CRON", "").strip()
+    comment_only_primary = _env_bool("COMMENT_ONLY_PRIMARY", True)
+    event_name = os.environ.get("GITHUB_EVENT_NAME", "").strip()
+    event_schedule = os.environ.get("GITHUB_EVENT_SCHEDULE", "").strip()
     partner_content = os.environ.get("PARTNER_CLOCKIN_CONTENT", "环境不错，领克车主到店打卡体验很好！").strip()
 
     results: list[tuple[str, dict[str, Any]]] = []
@@ -1238,7 +1281,20 @@ def main() -> int:
         results.append(("分享热爱任务", client.run_auto_share(task_map)))
 
     if enable_comment:
-        results.append(("随机文章评论", client.run_auto_comment(task_map, comment_content)))
+        results.append(
+            (
+                "随机文章评论",
+                client.run_auto_comment(
+                    task_map,
+                    content=comment_content,
+                    content_b64=comment_content_b64,
+                    event_name=event_name,
+                    event_schedule=event_schedule,
+                    primary_cron=comment_primary_cron,
+                    only_primary=comment_only_primary,
+                ),
+            )
+        )
 
     if enable_partner:
         results.append(("领地伙伴打卡", client.run_partner_clockin(task_map, partner_content)))

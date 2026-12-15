@@ -126,6 +126,8 @@ fun SettingsScreen(
         cloudBackupEnabled: Boolean,
         cloudBackupHour: Int,
         cloudBackupMinute: Int,
+        autoCommentEnabled: Boolean,
+        autoCommentLines: String,
     ) -> Unit,
     onSavePushConfig: (channel: String, target: String, extra: String) -> Unit,
     onSaveUpdateSettings: (autoCheck: Boolean, mirrorPrefix: String) -> Unit,
@@ -167,6 +169,8 @@ fun SettingsScreen(
     var backupEnabled by remember { mutableStateOf(session.githubBackupEnabled) }
     var backupH by remember { mutableStateOf("%02d".format(session.githubBackupHour)) }
     var backupM by remember { mutableStateOf("%02d".format(session.githubBackupMinute)) }
+    var autoCommentEnabled by remember { mutableStateOf(session.autoCommentEnabled) }
+    var autoCommentLines by remember { mutableStateOf(session.autoCommentLines) }
 
     var pushChannel by remember { mutableStateOf(NotifyChannelType.fromCode(session.notifyChannel)) }
     var pushTarget by remember { mutableStateOf(session.notifyTarget) }
@@ -193,6 +197,8 @@ fun SettingsScreen(
         backupEnabled = session.githubBackupEnabled
         backupH = "%02d".format(session.githubBackupHour)
         backupM = "%02d".format(session.githubBackupMinute)
+        autoCommentEnabled = session.autoCommentEnabled
+        autoCommentLines = session.autoCommentLines
 
         pushChannel = NotifyChannelType.fromCode(session.notifyChannel)
         pushTarget = session.notifyTarget
@@ -254,6 +260,8 @@ fun SettingsScreen(
                     backupEnabled,
                     backupH.toIntOrNull() ?: LynkCoSession.DEFAULT_CLOUD_BACKUP_HOUR,
                     backupM.toIntOrNull() ?: LynkCoSession.DEFAULT_CLOUD_BACKUP_MINUTE,
+                    autoCommentEnabled,
+                    autoCommentLines,
                 )
                 showToast("定时策略已保存")
                 currentSub = null
@@ -441,6 +449,7 @@ fun SettingsScreen(
 
                             SettingsSubpage.TIMER -> TimerSubpage(
                                 lastAutoSignDate = session.lastAutoSignDate,
+                                lastAutoCommentDate = session.lastAutoCommentDate,
                                 localEnabled = localEnabled,
                                 onLocalEnabledChange = { localEnabled = it },
                                 localH = localH,
@@ -457,6 +466,10 @@ fun SettingsScreen(
                                 onBackupHChange = { backupH = it.filter(Char::isDigit).take(2) },
                                 backupM = backupM,
                                 onBackupMChange = { backupM = it.filter(Char::isDigit).take(2) },
+                                autoCommentEnabled = autoCommentEnabled,
+                                onAutoCommentEnabledChange = { autoCommentEnabled = it },
+                                autoCommentLines = autoCommentLines,
+                                onAutoCommentLinesChange = { autoCommentLines = it },
                                 onRunWorkerNow = {
                                     onRunWorkerNow()
                                     showToast("已开始在后台执行本地签到")
@@ -722,11 +735,12 @@ private fun CloudSubpage(
     } else {
         "%02d:%02d".format(session.githubPrimaryHour, session.githubPrimaryMinute)
     }
+    val commentLabel = if (session.autoCommentEnabled) "已开启" else "已关闭"
     val pushLabel = NotifyChannelType.fromCode(session.notifyChannel).label.substringBefore(" (")
     val lastSync = session.lastGitHubSyncTime.takeIf { it.isNotBlank() }?.let { " · 上次上传 ${it.takeLast(8)}" }.orEmpty()
 
     Text(
-        text = "已保存计划：云端 $cloudPlan · 推送 $pushLabel$lastSync",
+        text = "已保存计划：云端 $cloudPlan · 自动评论 $commentLabel · 推送 $pushLabel$lastSync",
         style = MaterialTheme.typography.bodySmall.tnum(),
         color = GalleryColors.InkSecondary,
     )
@@ -933,6 +947,7 @@ private fun CloudStepRow(
 @Composable
 private fun TimerSubpage(
     lastAutoSignDate: String,
+    lastAutoCommentDate: String,
     localEnabled: Boolean,
     onLocalEnabledChange: (Boolean) -> Unit,
     localH: String,
@@ -949,6 +964,10 @@ private fun TimerSubpage(
     onBackupHChange: (String) -> Unit,
     backupM: String,
     onBackupMChange: (String) -> Unit,
+    autoCommentEnabled: Boolean,
+    onAutoCommentEnabledChange: (Boolean) -> Unit,
+    autoCommentLines: String,
+    onAutoCommentLinesChange: (String) -> Unit,
     onRunWorkerNow: () -> Unit,
 ) {
     GallerySurface {
@@ -1072,6 +1091,34 @@ private fun TimerSubpage(
         style = MaterialTheme.typography.bodySmall,
         color = if (hitsPeak) GalleryColors.Accent else GalleryColors.InkSecondary,
     )
+
+    GalleryHairline()
+
+    GallerySurface {
+        ToggleRow(
+            title = "自动发表评论",
+            meta = "开启后云端主定时与本机定时均会随机选文发评（官奖需被加精）",
+            checked = autoCommentEnabled,
+            onCheckedChange = onAutoCommentEnabledChange,
+        )
+    }
+
+    if (autoCommentEnabled) {
+        GalleryTextField(
+            label = "自定义评论文案（可选，每行一条随机抽取）",
+            value = autoCommentLines,
+            onValueChange = onAutoCommentLinesChange,
+            placeholder = "留空则从内置车主文案池随机挑选",
+            singleLine = false,
+            minLines = 3,
+            maxLines = 5,
+        )
+        Text(
+            text = "最近自动评论日期：${lastAutoCommentDate.ifBlank { "暂无" }}；云端仅在主定时执行一次，避免早晚重复刷评。保存后请在「云端自动签到」执行第 1 步同步到仓库。",
+            style = MaterialTheme.typography.bodySmall.tnum(),
+            color = GalleryColors.InkSecondary,
+        )
+    }
 }
 
 /* ==================== SUBPAGE 3: PUSH ==================== */
