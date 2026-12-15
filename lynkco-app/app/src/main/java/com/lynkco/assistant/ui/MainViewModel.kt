@@ -3,6 +3,8 @@ package com.lynkco.assistant.ui
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.lynkco.assistant.BuildConfig
+import com.lynkco.assistant.data.AppReleaseInfo
 import com.lynkco.assistant.data.CouponCenterItem
 import com.lynkco.assistant.data.DashboardData
 import com.lynkco.assistant.data.GeetestConfig
@@ -12,17 +14,22 @@ import com.lynkco.assistant.data.LynkCoSession
 import com.lynkco.assistant.data.SessionStore
 import com.lynkco.assistant.data.SignAttemptLog
 import com.lynkco.assistant.network.ApiException
+import com.lynkco.assistant.network.AppUpdateClient
 import com.lynkco.assistant.network.GitHubSecretsClient
 import com.lynkco.assistant.network.LynkCoApiClient
+import com.lynkco.assistant.util.ApkInstaller
 import com.lynkco.assistant.util.Notifier
 import com.lynkco.assistant.worker.AutoSignWorker
 import com.lynkco.assistant.worker.GitHubRunMonitorWorker
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.io.File
 
 enum class LoginMode {
     PASSWORD,
@@ -60,12 +67,25 @@ data class MainUiState(
     val statusBanner: String? = null,
     val errorMessage: String? = null,
     val signLogs: List<SignAttemptLog> = emptyList(),
+    val isCheckingUpdate: Boolean = false,
+    val isDownloadingUpdate: Boolean = false,
+    val updateDownloadedBytes: Long = 0L,
+    val updateTotalBytes: Long = 0L,
+    val availableUpdate: AppReleaseInfo? = null,
+    val latestReleaseChecked: AppReleaseInfo? = null,
+    val showUpdateSheet: Boolean = false,
+    val updateStatusBanner: String? = null,
+    val updateErrorMessage: String? = null,
+    val downloadedApkPath: String? = null,
+    val awaitingInstallPermission: Boolean = false,
 )
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val store = SessionStore(application)
     private val api = LynkCoApiClient(store)
     private val githubClient = GitHubSecretsClient(store)
+    private val updateClient = AppUpdateClient()
+    private var updateDownloadJob: Job? = null
 
     private val _ui = MutableStateFlow(MainUiState())
     val ui: StateFlow<MainUiState> = _ui.asStateFlow()
@@ -85,6 +105,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
         if (session.githubPollEnabled && session.githubRepo.isNotBlank() && session.githubPat.isNotBlank()) {
             GitHubRunMonitorWorker.schedule(application, true)
+        }
+        if (session.autoCheckUpdate && System.currentTimeMillis() - session.lastUpdateCheckMs >= AUTO_UPDATE_INTERVAL_MS) {
+            checkAppUpdate(manual = false)
         }
     }
 
@@ -842,6 +865,235 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun checkAppUpdate(manual: Boolean) {
+        if (_ui.value.isCheckingUpdate) return
+        viewModelScope.launch {
+            _ui.update {
+                it.copy(
+                    isCheckingUpdate = true,
+                    updateErrorMessage = null,
+                    updateStatusBanner = if (manual) "正在获取最新 GitHub Release..." else it.updateStatusBanner,
+                )
+            }
+            try {
+                val sess = store.load()
+                val res = updateClient.checkLatestRelease(
+                    repo = BuildConfig.UPDATE_REPO,
+                    currentVersionName = BuildConfig.VERSION_NAME,
+                    mirrorPrefix = sess.updateMirrorPrefix,
+                )
+                val updatedSess = store.load().copy(lastUpdateCheckMs = System.currentTimeMillis())
+                store.save(updatedSess)
+
+                val release = res.latestRelease
+                if (res.hasUpdate && release != null) {
+                    val shouldPop = manual || !release.tagName.equals(updatedSess.ignoredUpdateTag, ignoreCase = true)
+                    _ui.update {
+                        it.copy(
+                            isCheckingUpdate = false,
+                            session = updatedSess,
+                            availableUpdate = release,
+                            latestReleaseChecked = release,
+                            showUpdateSheet = shouldPop,
+                            updateStatusBanner = res.message,
+                            updateErrorMessage = null,
+                        )
+                    }
+                } else {
+                    _ui.update {
+                        it.copy(
+                            isCheckingUpdate = false,
+                            session = updatedSess,
+                            availableUpdate = null,
+                            latestReleaseChecked = release,
+                            updateStatusBanner = if (manual) res.message else it.updateStatusBanner,
+                            updateErrorMessage = null,
+                        )
+                    }
+                }
+            } catch (t: Throwable) {
+                _ui.update {
+                    it.copy(
+                        isCheckingUpdate = false,
+                        updateStatusBanner = if (manual) null else it.updateStatusBanner,
+                        updateErrorMessage = if (manual) "检查更新失败：${t.message ?: "网络连接异常"}" else it.updateErrorMessage,
+                    )
+                }
+            }
+        }
+    }
+
+    fun openUpdateSheet() {
+        if (_ui.value.availableUpdate != null) {
+            _ui.update { it.copy(showUpdateSheet = true, updateErrorMessage = null) }
+        }
+    }
+
+    fun dismissUpdateSheet() {
+        _ui.update { it.copy(showUpdateSheet = false) }
+    }
+
+    fun ignoreCurrentUpdate() {
+        val tag = _ui.value.availableUpdate?.tagName ?: return
+        val updated = store.load().copy(ignoredUpdateTag = tag)
+        store.save(updated)
+        _ui.update {
+            it.copy(
+                session = updated,
+                showUpdateSheet = false,
+                updateStatusBanner = "已忽略 $tag（仍可在设置 → 应用更新中手动升级）",
+            )
+        }
+    }
+
+    fun startDownloadAndInstallUpdate() {
+        val release = _ui.value.availableUpdate ?: return
+        if (_ui.value.isDownloadingUpdate) return
+
+        val existingPath = _ui.value.downloadedApkPath
+        if (!existingPath.isNullOrBlank()) {
+            val existingFile = File(existingPath)
+            if (existingFile.isFile && existingFile.length() > 0L) {
+                val expectedSha = release.expectedSha256
+                val hashOk = expectedSha.isBlank() ||
+                    runCatching { AppUpdateClient.sha256File(existingFile).equals(expectedSha, ignoreCase = true) }
+                        .getOrDefault(false)
+                if (hashOk) {
+                    installOrRequestPermission(existingFile)
+                    return
+                } else {
+                    existingFile.delete()
+                }
+            }
+        }
+
+        updateDownloadJob?.cancel()
+        updateDownloadJob = viewModelScope.launch {
+            _ui.update {
+                it.copy(
+                    isDownloadingUpdate = true,
+                    updateDownloadedBytes = 0L,
+                    updateTotalBytes = release.apkSizeBytes,
+                    updateErrorMessage = null,
+                    updateStatusBanner = "正在下载 ${release.apkName}...",
+                    downloadedApkPath = null,
+                    awaitingInstallPermission = false,
+                )
+            }
+            try {
+                val sess = store.load()
+                val apkFile = updateClient.downloadApk(
+                    context = getApplication(),
+                    release = release,
+                    mirrorPrefix = sess.updateMirrorPrefix,
+                ) { downloaded, total ->
+                    _ui.update {
+                        it.copy(
+                            updateDownloadedBytes = downloaded,
+                            updateTotalBytes = total,
+                        )
+                    }
+                }
+                _ui.update {
+                    it.copy(
+                        isDownloadingUpdate = false,
+                        downloadedApkPath = apkFile.absolutePath,
+                        updateStatusBanner = "下载完成并通过完整性校验，正在拉起安装...",
+                        updateErrorMessage = null,
+                    )
+                }
+                installOrRequestPermission(apkFile)
+            } catch (_: CancellationException) {
+                _ui.update {
+                    it.copy(
+                        isDownloadingUpdate = false,
+                        updateDownloadedBytes = 0L,
+                        updateStatusBanner = "已取消下载",
+                    )
+                }
+            } catch (t: Throwable) {
+                _ui.update {
+                    it.copy(
+                        isDownloadingUpdate = false,
+                        updateErrorMessage = t.message ?: "下载安装包失败，请重试或改用浏览器下载",
+                    )
+                }
+            }
+        }
+    }
+
+    fun cancelUpdateDownload() {
+        updateDownloadJob?.cancel()
+        updateDownloadJob = null
+    }
+
+    fun onHostActivityResumed() {
+        if (!_ui.value.awaitingInstallPermission) return
+        val path = _ui.value.downloadedApkPath ?: return
+        val file = File(path)
+        if (file.isFile && ApkInstaller.canRequestPackageInstalls(getApplication())) {
+            installOrRequestPermission(file)
+        }
+    }
+
+    fun openReleasePageInBrowser() {
+        val url = _ui.value.availableUpdate?.htmlUrl?.ifBlank { null }
+            ?: _ui.value.latestReleaseChecked?.htmlUrl?.ifBlank { null }
+            ?: "https://github.com/${BuildConfig.UPDATE_REPO}/releases/latest"
+        ApkInstaller.openReleasePageInBrowser(getApplication(), url).onFailure { err ->
+            _ui.update { it.copy(updateErrorMessage = "无法打开浏览器：${err.message}") }
+        }
+    }
+
+    fun saveUpdateSettings(autoCheck: Boolean, mirrorPrefix: String) {
+        val updated = store.load().copy(
+            autoCheckUpdate = autoCheck,
+            updateMirrorPrefix = mirrorPrefix.trim(),
+        )
+        store.save(updated)
+        _ui.update {
+            it.copy(
+                session = updated,
+                updateStatusBanner = "更新设置已保存",
+                updateErrorMessage = null,
+            )
+        }
+    }
+
+    private fun installOrRequestPermission(apkFile: File) {
+        val app = getApplication<Application>()
+        if (!ApkInstaller.canRequestPackageInstalls(app)) {
+            _ui.update {
+                it.copy(
+                    awaitingInstallPermission = true,
+                    updateStatusBanner = "请先授予“允许安装未知应用”权限，返回后将自动继续安装",
+                    updateErrorMessage = null,
+                )
+            }
+            ApkInstaller.openUnknownAppSourcesSettings(app).onFailure { err ->
+                _ui.update { it.copy(updateErrorMessage = "无法跳转系统授权页：${err.message}") }
+            }
+            return
+        }
+
+        _ui.update { it.copy(awaitingInstallPermission = false) }
+        ApkInstaller.launchInstallApk(app, apkFile).fold(
+            onSuccess = {
+                _ui.update {
+                    it.copy(
+                        updateStatusBanner = "已调起系统安装器，请按提示完成升级",
+                        updateErrorMessage = null,
+                    )
+                }
+            },
+            onFailure = { err ->
+                _ui.update {
+                    it.copy(updateErrorMessage = "调起系统安装器失败：${err.message}")
+                }
+            },
+        )
+    }
+
     fun logout() {
         store.clearAuthTokens()
         AutoSignWorker.schedule(getApplication(), false, 8, 30)
@@ -851,7 +1103,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 isLoggedIn = false,
                 session = cleared,
                 signLogs = cleared.signLogs,
+                availableUpdate = it.availableUpdate,
+                latestReleaseChecked = it.latestReleaseChecked,
+                downloadedApkPath = it.downloadedApkPath,
             )
         }
+    }
+
+    companion object {
+        private const val AUTO_UPDATE_INTERVAL_MS = 6L * 60L * 60L * 1000L
     }
 }

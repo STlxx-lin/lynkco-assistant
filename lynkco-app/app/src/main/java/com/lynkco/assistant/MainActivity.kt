@@ -18,6 +18,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
+import com.lynkco.assistant.ui.AppUpdateSheet
 import com.lynkco.assistant.ui.DashboardScreen
 import com.lynkco.assistant.ui.LoginScreen
 import com.lynkco.assistant.ui.MainViewModel
@@ -31,6 +32,11 @@ class MainActivity : ComponentActivity() {
     private val requestNotifPerm = registerForActivityResult(
         ActivityResultContracts.RequestPermission(),
     ) { _ -> }
+
+    override fun onResume() {
+        super.onResume()
+        vm.onHostActivityResumed()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge(
@@ -90,6 +96,10 @@ class MainActivity : ComponentActivity() {
                         onSaveCloudConfig = vm::saveCloudConfig,
                         onSaveTimerStrategy = vm::saveTimerStrategy,
                         onSavePushConfig = vm::savePushConfig,
+                        onSaveUpdateSettings = vm::saveUpdateSettings,
+                        onCheckAppUpdate = { vm.checkAppUpdate(manual = true) },
+                        onOpenUpdateSheet = vm::openUpdateSheet,
+                        onOpenReleaseBrowser = vm::openReleasePageInBrowser,
                         onRunWorkerNow = vm::testBackgroundWorkerNow,
                         onDeployGitHubTemplate = vm::deployGitHubTemplate,
                         onSyncToGitHub = vm::syncSessionToGitHub,
@@ -121,6 +131,25 @@ class MainActivity : ComponentActivity() {
                             settingsInitialSub = sub
                             showSettings = true
                         },
+                    )
+                }
+
+                val availableUpdate = state.availableUpdate
+                if (state.showUpdateSheet && availableUpdate != null) {
+                    AppUpdateSheet(
+                        release = availableUpdate,
+                        isDownloading = state.isDownloadingUpdate,
+                        downloadedBytes = state.updateDownloadedBytes,
+                        totalBytes = state.updateTotalBytes,
+                        downloadedApkPath = state.downloadedApkPath,
+                        awaitingInstallPermission = state.awaitingInstallPermission,
+                        statusBanner = state.updateStatusBanner,
+                        errorMessage = state.updateErrorMessage,
+                        onDownloadAndInstall = vm::startDownloadAndInstallUpdate,
+                        onCancelDownload = vm::cancelUpdateDownload,
+                        onOpenInBrowser = vm::openReleasePageInBrowser,
+                        onIgnoreVersion = vm::ignoreCurrentUpdate,
+                        onDismiss = vm::dismissUpdateSheet,
                     )
                 }
             }

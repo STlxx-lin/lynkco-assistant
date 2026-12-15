@@ -162,6 +162,10 @@ class SessionStore(context: Context) {
             put("githubBackupEnabled", s.githubBackupEnabled)
             put("githubBackupHour", s.githubBackupHour)
             put("githubBackupMinute", s.githubBackupMinute)
+            put("autoCheckUpdate", s.autoCheckUpdate)
+            put("lastUpdateCheckMs", s.lastUpdateCheckMs)
+            put("ignoredUpdateTag", s.ignoredUpdateTag)
+            put("updateMirrorPrefix", s.updateMirrorPrefix)
         }.toString()
     }
 
@@ -217,6 +221,10 @@ class SessionStore(context: Context) {
             githubBackupEnabled = obj.optBoolean("githubBackupEnabled", true),
             githubBackupHour = obj.optInt("githubBackupHour", LynkCoSession.DEFAULT_CLOUD_BACKUP_HOUR),
             githubBackupMinute = obj.optInt("githubBackupMinute", LynkCoSession.DEFAULT_CLOUD_BACKUP_MINUTE),
+            autoCheckUpdate = obj.optBoolean("autoCheckUpdate", true),
+            lastUpdateCheckMs = obj.optLong("lastUpdateCheckMs", 0L),
+            ignoredUpdateTag = obj.optString("ignoredUpdateTag"),
+            updateMirrorPrefix = obj.optString("updateMirrorPrefix"),
         )
     }
 

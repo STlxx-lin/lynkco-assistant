@@ -35,6 +35,10 @@ data class LynkCoSession(
     val githubBackupEnabled: Boolean = true,
     val githubBackupHour: Int = DEFAULT_CLOUD_BACKUP_HOUR,
     val githubBackupMinute: Int = DEFAULT_CLOUD_BACKUP_MINUTE,
+    val autoCheckUpdate: Boolean = true,
+    val lastUpdateCheckMs: Long = 0L,
+    val ignoredUpdateTag: String = "",
+    val updateMirrorPrefix: String = "",
 ) {
     companion object {
         // 默认避开 GitHub Actions 高峰时段（UTC 00:xx / 12:xx，即北京时间 08:xx / 20:xx）及整 5 分钟刻度
@@ -144,6 +148,20 @@ data class GitHubWorkflowRunInfo(
     val conclusion: String,
     val updatedAt: String,
     val htmlUrl: String,
+)
+
+data class AppReleaseInfo(
+    val tagName: String,
+    val versionName: String,
+    val title: String,
+    val notes: String,
+    val htmlUrl: String,
+    val publishedAt: String,
+    val apkName: String,
+    val apkDownloadUrl: String,
+    val apkSizeBytes: Long,
+    val sha256AssetUrl: String = "",
+    val expectedSha256: String = "",
 )
 
 data class GitHubConfigDraft(

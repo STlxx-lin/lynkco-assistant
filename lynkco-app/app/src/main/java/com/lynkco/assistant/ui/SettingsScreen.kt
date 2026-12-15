@@ -66,6 +66,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.lynkco.assistant.BuildConfig
 import com.lynkco.assistant.crypto.LynkCoCrypto
 import com.lynkco.assistant.data.LynkCoSession
 import com.lynkco.assistant.data.NotifyChannelType
@@ -97,6 +98,7 @@ enum class SettingsSubpage(val title: String, val editable: Boolean) {
     ACCOUNT("账号与车辆", false),
     CREDENTIALS("会话凭据", false),
     EXPORT("导出与维护", false),
+    UPDATE("应用更新", true),
 }
 
 @Composable
@@ -125,6 +127,10 @@ fun SettingsScreen(
         cloudBackupMinute: Int,
     ) -> Unit,
     onSavePushConfig: (channel: String, target: String, extra: String) -> Unit,
+    onSaveUpdateSettings: (autoCheck: Boolean, mirrorPrefix: String) -> Unit,
+    onCheckAppUpdate: () -> Unit,
+    onOpenUpdateSheet: () -> Unit,
+    onOpenReleaseBrowser: () -> Unit,
     onRunWorkerNow: () -> Unit,
     onDeployGitHubTemplate: () -> Unit,
     onSyncToGitHub: () -> Unit,
@@ -165,6 +171,9 @@ fun SettingsScreen(
     var pushTarget by remember { mutableStateOf(session.notifyTarget) }
     var pushExtra by remember { mutableStateOf(session.notifyExtra) }
 
+    var autoCheckUpdate by remember { mutableStateOf(session.autoCheckUpdate) }
+    var updateMirrorPrefix by remember { mutableStateOf(session.updateMirrorPrefix) }
+
     fun hydrateDraftsFromSession() {
         repo = session.githubRepo
         pat = session.githubPat
@@ -187,6 +196,9 @@ fun SettingsScreen(
         pushChannel = NotifyChannelType.fromCode(session.notifyChannel)
         pushTarget = session.notifyTarget
         pushExtra = session.notifyExtra
+
+        autoCheckUpdate = session.autoCheckUpdate
+        updateMirrorPrefix = session.updateMirrorPrefix
     }
 
     LaunchedEffect(currentSub, session) {
@@ -249,6 +261,12 @@ fun SettingsScreen(
             SettingsSubpage.PUSH -> {
                 onSavePushConfig(pushChannel.code, pushTarget, pushExtra)
                 showToast("结果推送配置已保存")
+                currentSub = null
+            }
+
+            SettingsSubpage.UPDATE -> {
+                onSaveUpdateSettings(autoCheckUpdate, updateMirrorPrefix)
+                showToast("更新设置已保存")
                 currentSub = null
             }
 
@@ -467,6 +485,20 @@ fun SettingsScreen(
                                 onCopySummary = { copyValue("账号与车辆摘要", buildSummaryText(state)) },
                                 onLogoutClick = { showLogoutSheet = true },
                             )
+
+                            SettingsSubpage.UPDATE -> UpdateSubpage(
+                                state = state,
+                                autoCheckUpdate = autoCheckUpdate,
+                                onAutoCheckUpdateChange = { autoCheckUpdate = it },
+                                mirrorPrefix = updateMirrorPrefix,
+                                onMirrorPrefixChange = { updateMirrorPrefix = it },
+                                onCheckNow = {
+                                    onSaveUpdateSettings(autoCheckUpdate, updateMirrorPrefix)
+                                    onCheckAppUpdate()
+                                },
+                                onInstallAvailable = onOpenUpdateSheet,
+                                onOpenBrowser = onOpenReleaseBrowser,
+                            )
                         }
                     }
                 }
@@ -534,6 +566,12 @@ private fun SettingsDirectory(
                 DirectoryRow("会话凭据", "已脱敏") { onOpenSub(SettingsSubpage.CREDENTIALS) }
                 GalleryHairline()
                 DirectoryRow("导出与维护", "") { onOpenSub(SettingsSubpage.EXPORT) }
+                GalleryHairline()
+                DirectoryRow(
+                    title = "应用更新",
+                    value = state.availableUpdate?.let { "发现 ${it.tagName}" } ?: "v${BuildConfig.VERSION_NAME}",
+                    valueColor = if (state.availableUpdate != null) GalleryColors.Accent else GalleryColors.InkSecondary,
+                ) { onOpenSub(SettingsSubpage.UPDATE) }
             }
         }
     }
@@ -543,6 +581,7 @@ private fun SettingsDirectory(
 private fun DirectoryRow(
     title: String,
     value: String,
+    valueColor: Color = GalleryColors.InkSecondary,
     onClick: () -> Unit,
 ) {
     Row(
@@ -563,7 +602,7 @@ private fun DirectoryRow(
             Text(
                 text = value,
                 style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp).tnum(),
-                color = GalleryColors.InkSecondary,
+                color = valueColor,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -1226,6 +1265,138 @@ private fun ExportMaintenanceSubpage(
         style = MaterialTheme.typography.bodySmall,
         color = GalleryColors.InkSecondary,
     )
+}
+
+/* ==================== SUBPAGE 7: APP UPDATE ==================== */
+
+@Composable
+private fun UpdateSubpage(
+    state: MainUiState,
+    autoCheckUpdate: Boolean,
+    onAutoCheckUpdateChange: (Boolean) -> Unit,
+    mirrorPrefix: String,
+    onMirrorPrefixChange: (String) -> Unit,
+    onCheckNow: () -> Unit,
+    onInstallAvailable: () -> Unit,
+    onOpenBrowser: () -> Unit,
+) {
+    var showMirror by remember { mutableStateOf(mirrorPrefix.isNotBlank()) }
+    val avail = state.availableUpdate
+
+    GallerySurface {
+        InfoRow("当前版本", "v${BuildConfig.VERSION_NAME} (build ${BuildConfig.VERSION_CODE})")
+        GalleryHairline()
+        InfoRow("发布仓库", BuildConfig.UPDATE_REPO)
+        GalleryHairline()
+        InfoRow(
+            "上次检查",
+            if (state.session.lastUpdateCheckMs > 0L) formatExpireMs(state.session.lastUpdateCheckMs) else "尚未检查",
+        )
+    }
+
+    if (avail != null) {
+        GallerySurface {
+            Column(
+                modifier = Modifier.padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text(
+                    text = "发现新版本 ${avail.tagName}",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = GalleryColors.Accent,
+                )
+                Text(
+                    text = "${avail.apkName}（${formatBytes(avail.apkSizeBytes)}）",
+                    style = MaterialTheme.typography.bodySmall.tnum(),
+                    color = GalleryColors.InkSecondary,
+                )
+                GalleryButton(
+                    text = if (state.isDownloadingUpdate) "正在下载更新..." else "查看更新并安装",
+                    onClick = onInstallAvailable,
+                    variant = ButtonVariant.ACCENT,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        }
+    }
+
+    if (!state.updateErrorMessage.isNullOrBlank()) {
+        GalleryInlineAlert(message = state.updateErrorMessage)
+    } else if (!state.updateStatusBanner.isNullOrBlank()) {
+        Text(
+            text = state.updateStatusBanner,
+            style = MaterialTheme.typography.bodySmall,
+            color = GalleryColors.InkSecondary,
+        )
+    }
+
+    GalleryButton(
+        text = if (state.isCheckingUpdate) "正在检查..." else "检查最新版本",
+        onClick = onCheckNow,
+        loading = state.isCheckingUpdate,
+        variant = if (avail == null) ButtonVariant.INK else ButtonVariant.SURFACE,
+        modifier = Modifier.fillMaxWidth(),
+    )
+
+    GalleryButton(
+        text = "在浏览器打开 Releases 页面",
+        onClick = onOpenBrowser,
+        variant = ButtonVariant.SURFACE,
+        modifier = Modifier.fillMaxWidth(),
+    )
+
+    GallerySurface {
+        ToggleRow(
+            title = "启动时自动检查更新",
+            meta = "每隔 6 小时静默检测 GitHub 最新正式包并弹窗提醒",
+            checked = autoCheckUpdate,
+            onCheckedChange = onAutoCheckUpdateChange,
+        )
+    }
+
+    CollapsibleSection(
+        title = "下载加速设置（可选）",
+        expanded = showMirror,
+        onToggle = { showMirror = !showMirror },
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            GalleryTextField(
+                label = "GitHub 下载代理前缀",
+                value = mirrorPrefix,
+                onValueChange = onMirrorPrefixChange,
+                placeholder = "留空则直连 GitHub，例如 https://gh-proxy.com/",
+                monospace = true,
+            )
+            Text(
+                text = "若代理下载失败会自动回退直连 GitHub，并强制校验安装包 SHA-256 完整性。",
+                style = MaterialTheme.typography.bodySmall,
+                color = GalleryColors.InkSecondary,
+            )
+        }
+    }
+}
+
+@Composable
+private fun InfoRow(
+    label: String,
+    value: String,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 18.dp, vertical = 14.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(text = label, style = MaterialTheme.typography.bodyMedium, color = GalleryColors.InkSecondary)
+        Text(
+            text = value,
+            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium).tnum(),
+            color = GalleryColors.Ink,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
 }
 
 /* ==================== SHARED SETTINGS PIECES ==================== */
