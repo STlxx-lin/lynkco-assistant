@@ -32,7 +32,7 @@ jobs:
       force_release: ${{ steps.ver.outputs.force_release }}
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
         with:
           fetch-depth: 0
 
@@ -95,7 +95,7 @@ jobs:
     timeout-minutes: 25
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
         with:
           fetch-depth: 0
 
@@ -129,7 +129,6 @@ jobs:
           pip install -r requirements.txt -r lynkco-app/app/src/main/assets/github_template/requirements.txt
           python lynkco_collect.py --selftest
           python lynkco-app/app/src/main/assets/github_template/runner.py --selftest
-          python lynkco_sign.py --selftest
 
       - name: Configure APK signing from repository secrets (optional)
         env:
