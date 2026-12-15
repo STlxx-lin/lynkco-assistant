@@ -125,4 +125,21 @@ class GitHubSealedBoxTest {
         assertEquals(true, dual.contains("- cron: '5 1 * * *'"))
         assertEquals(true, dual.contains("- cron: '40 13 * * *'"))
     }
+
+    @Test
+    fun defaultCloudScheduleAvoidsGitHubPeakWindows() {
+        val defaultSession = LynkCoSession()
+        assertEquals(9, defaultSession.githubPrimaryHour)
+        assertEquals(17, defaultSession.githubPrimaryMinute)
+        assertEquals(21, defaultSession.githubBackupHour)
+        assertEquals(23, defaultSession.githubBackupMinute)
+        assertEquals("17 1 * * *", GitHubSecretsClient.beijingTimeToUtcCron(defaultSession.githubPrimaryHour, defaultSession.githubPrimaryMinute))
+        assertEquals("23 13 * * *", GitHubSecretsClient.beijingTimeToUtcCron(defaultSession.githubBackupHour, defaultSession.githubBackupMinute))
+        assertEquals(false, GitHubSecretsClient.isGitHubSchedulePeak(defaultSession.githubPrimaryHour, defaultSession.githubPrimaryMinute))
+        assertEquals(false, GitHubSecretsClient.isGitHubSchedulePeak(defaultSession.githubBackupHour, defaultSession.githubBackupMinute))
+        assertEquals(true, GitHubSecretsClient.isGitHubSchedulePeak(8, 15))
+        assertEquals(true, GitHubSecretsClient.isGitHubSchedulePeak(8, 37))
+        assertEquals(true, GitHubSecretsClient.isGitHubSchedulePeak(20, 15))
+        assertEquals(true, GitHubSecretsClient.isGitHubSchedulePeak(9, 15))
+    }
 }

@@ -3,10 +3,10 @@ name: LynkCo Daily Auto Check-in
 on:
   schedule:
     # SCHEDULE_START
-    # 北京时间每天 08:15 主执行 (UTC 00:15)
-    - cron: '15 0 * * *'
-    # 北京时间每天 20:15 幂等补漏 (UTC 12:15)
-    - cron: '15 12 * * *'
+    # 北京时间每天 09:17 主执行 (UTC 01:17，错开 UTC 00 点高峰与整 5 分钟刻度)
+    - cron: '17 1 * * *'
+    # 北京时间每天 21:23 幂等补漏 (UTC 13:23，错开 UTC 12 点高峰与整 5 分钟刻度)
+    - cron: '23 13 * * *'
     # SCHEDULE_END
   workflow_dispatch:
     inputs:

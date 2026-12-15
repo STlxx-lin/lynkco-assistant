@@ -9,8 +9,8 @@
   <img src="https://img.shields.io/badge/Kotlin-2.x%20%7C%20API%2026%2B-7F52FF?logo=kotlin&logoColor=white" alt="Kotlin" />
   <img src="https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white" alt="Python 3.10+" />
   <img src="https://img.shields.io/badge/GitHub%20Actions-Cloud%20Auto%20Check--in-2088FF?logo=githubactions&logoColor=white" alt="GitHub Actions" />
-  <img src="https://img.shields.io/badge/Release-v1.3.0-orange" alt="Release v1.3.0" />
-  <img src="https://img.shields.io/badge/Tests-Python%20%2B%2016%20JUnit%20Pass-brightgreen" alt="Tests Passing" />
+  <img src="https://img.shields.io/badge/Release-v1.3.1-orange" alt="Release v1.3.1" />
+  <img src="https://img.shields.io/badge/Tests-Python%20%2B%2017%20JUnit%20Pass-brightgreen" alt="Tests Passing" />
   <img src="https://img.shields.io/badge/License-MIT-green" alt="MIT License" />
 </p>
 
@@ -22,7 +22,7 @@
 - [2. 系统架构](#2-系统架构)
 - [3. 三端核心能力对比矩阵](#3-三端核心能力对比矩阵)
 - [4. 项目已有内容全览](#4-项目已有内容全览)
-  - [4.1 原生 Android 客户端 (`lynkco-app` v1.3.0)](#41-原生-android-客户端-lynkco-app-v130)
+  - [4.1 原生 Android 客户端 (`lynkco-app` v1.3.1)](#41-原生-android-客户端-lynkco-app-v131)
   - [4.2 GitHub Actions 云端无人值守模板 (`github_template`)](#42-github-actions-云端无人值守模板-github_template)
   - [4.3 Python 命令行工具集（4 个脚本）](#43-python-命令行工具集4-个脚本)
   - [4.4 全量协议与逆向文档 (`API_DOCUMENTATION.md`)](#44-全量协议与逆向文档-api_documentationmd)
@@ -51,7 +51,7 @@
 
 基于上述底层协议，项目同时提供 **4 大完整组件**：
 
-- **原生 Android 客户端 (`lynkco-app` · v1.3.0)**：基于 Jetpack Compose + Material 3（Apple Pure-White Gallery 极简视觉体系）打造，开箱即用，集成极验 v4 登录、每日安全签到、月度补签日历、日常任务自动化、领券中心免费券一键拉取、GRIC 实时车况看板、WorkManager 本地定时、以及**零电脑一键部署和加密同步 GitHub Actions 云端签到**。
+- **原生 Android 客户端 (`lynkco-app` · v1.3.1)**：基于 Jetpack Compose + Material 3（Apple Pure-White Gallery 极简视觉体系）打造，开箱即用，集成极验 v4 登录、每日安全签到、月度补签日历、日常任务自动化、领券中心免费券一键拉取、GRIC 实时车况看板、WorkManager 本地定时、以及**零电脑一键部署和加密同步 GitHub Actions 云端签到**。
 - **GitHub Actions 云端无人值守模板 (`github_template`)**：支持早晚双定时幂等执行签到/分享/打卡/免费领券、自动续期回写 `LYNKCO_SESSION` 保活、8 种第三方渠道消息推送、GitHub Job Summary 富文本报告及登录态失效 Issue 自动告警与自愈关闭。
 - **Python 命令行工具集 (`lynkco_collect.py` / `lynkco_login.py` / `lynkco_sign.py` / `har_extract.py`)**：支持 UAA + GRIC 全量采集（JSON + Excel 友好 CSV 指标日志）、定时循环采集、无线 ADB 会话同步与单项任务脚本触发。
 - **完整接口与协议参考手册 ([API_DOCUMENTATION.md](./API_DOCUMENTATION.md))**：720+ 行系统化文档，涵盖双网关签名规范、登录与风控链路、全部已验证接口、APK 反编译/抓包扩展接口全量索引及 11 类排错指南。
@@ -63,7 +63,7 @@
 ```mermaid
 flowchart LR
     subgraph Clients["客户端与执行端"]
-        APP["Android 客户端 (v1.3.0)<br/>lynkco-app · Compose + M3 + WorkManager"]
+        APP["Android 客户端 (v1.3.1)<br/>lynkco-app · Compose + M3 + WorkManager"]
         GHA["GitHub Actions 云端模板<br/>runner.py + daily_checkin.yml"]
         CLI["Python 命令行套件<br/>lynkco_collect / login / sign / har_extract"]
     end
@@ -116,7 +116,7 @@ flowchart LR
 
 ## 4. 项目已有内容全览
 
-### 4.1 原生 Android 客户端 (`lynkco-app` v1.3.0)
+### 4.1 原生 Android 客户端 (`lynkco-app` v1.3.1)
 
 独立 Android 工程（包名 `com.lynkco.assistant`，支持 Android 8.0+ / `minSdk 26`，`compileSdk 37`，Kotlin + Jetpack Compose + Material 3 + WorkManager + OkHttp + BouncyCastle）：
 
@@ -173,7 +173,7 @@ flowchart LR
 位于 [`lynkco-app/app/src/main/assets/github_template/`](./lynkco-app/app/src/main/assets/github_template/)，既内置于 Android 客户端实现一键部署，也可直接复制到个人私有仓库独立使用：
 
 - **工作流编排 ([daily_checkin.yml](./lynkco-app/app/src/main/assets/github_template/daily_checkin.yml))**：
-  - **早晚双定时调度**：默认北京时间 `08:15` 主执行（`15 0 * * *`）+ `20:15` 幂等补漏（`15 12 * * *`），并预留 `# SCHEDULE_START` / `# SCHEDULE_END` 锚点供手机 App 动态改写 Cron。
+  - **早晚双定时错峰调度**：默认北京时间 `09:17` 主执行（`17 1 * * *`，UTC `01:17`）+ `21:23` 幂等补漏（`23 13 * * *`，UTC `13:23`），避开 GitHub Actions UTC 00/12 点高峰及整 5 分钟刻度，并预留 `# SCHEDULE_START` / `# SCHEDULE_END` 锚点供手机 App 动态改写 Cron。
   - **防风控随机延迟**：定时触发时自动附加 `0–180s` 随机抖动 (`MAX_JITTER_SECONDS`)，手动触发默认勾选跳过延迟以便即时验证。
   - **并发互斥与手动开关**：配置 `concurrency` 锁防止并发竞争；`workflow_dispatch` 支持独立开关 `enable_sign`、`enable_share`、`enable_coupons`、`enable_partner_clockin`、`skip_jitter`。
 - **云端执行器 ([runner.py](./lynkco-app/app/src/main/assets/github_template/runner.py)，1,185 行)**：
@@ -250,7 +250,7 @@ flowchart LR
 
 ## 5. 重点打磨与已完善内容清单
 
-从早期脚本原型迭代至 **v1.3.0** 公开发行版，项目已重点攻克并完善了以下关键工程细节：
+从早期脚本原型迭代至 **v1.3.1** 公开发行版，项目已重点攻克并完善了以下关键工程细节：
 
 1. **双渠道 AliCloud 网关签名与 OkHttp `Content-Type` 精确匹配修复**
    - 完整分离 H5 Key (`204644386`) 与原生 Key (`203760416` + `SWGeelyCode` + `Content-MD5` + RFC 1123 `Date`)，解决风控接口返回 `HTTP 403 Unauthorized Consumer` 问题。
@@ -270,7 +270,7 @@ flowchart LR
 8. **Apple Pure-White Gallery 极简界面重构**
    - 完成 Android 端从功能原型到纯白画廊工业风的完整视觉与交互升级：清晰划分「今日 / 车况 / 权益 / 记录」四大主页签与 6 大设置子页，统一表单草稿隔离、错误提示、Toast 反馈与等宽数字显示。
 9. **全链路脱敏与跨端离线单元测试闭环**
-   - 对全部代码、文档、内置模板与 Release APK 完成全量敏感数据审计与脱敏，零个人 VIN、账号 ID、Token 或本机路径残留；Python 3 套离线自检与 Android 16 项 JUnit 单元测试全部采用合成加密向量并通过验证。
+   - 对全部代码、文档、内置模板与 Release APK 完成全量敏感数据审计与脱敏，零个人 VIN、账号 ID、Token 或本机路径残留；Python 3 套离线自检与 Android 17 项 JUnit 单元测试全部采用合成加密向量并通过验证。
 
 ---
 
@@ -278,6 +278,7 @@ flowchart LR
 
 ```text
 lynkco-assistant/
+├── .github/workflows/release-apk.yml          # 版本号变更自动测试、构建 APK 并发布 GitHub Release
 ├── README.md                                  # 项目全景说明与快速开始指南
 ├── API_DOCUMENTATION.md                       # 领克 UAA / GRIC 网关签名与全量接口文档
 ├── LICENSE                                    # MIT 开源许可证
@@ -286,7 +287,7 @@ lynkco-assistant/
 ├── lynkco_login.py                            # 独立 UAA 登录与验证码工具 (373 行)
 ├── lynkco_sign.py                             # 轻量级社区签到 / 补签 CLI (414 行)
 ├── har_extract.py                             # 从 mitmproxy HAR 提取 JWT 工具 (168 行)
-└── lynkco-app/                                # 原生 Android 客户端工程 (com.lynkco.assistant v1.3.0)
+└── lynkco-app/                                # 原生 Android 客户端工程 (com.lynkco.assistant v1.3.1)
     ├── build.gradle.kts / settings.gradle.kts / gradle.properties
     ├── gradlew / gradlew.bat / gradle/wrapper/
     └── app/
@@ -325,7 +326,7 @@ lynkco-assistant/
             │       └── util/Notifier.kt                # 系统高优先级通知封装
             └── test/java/com/lynkco/assistant/
                 ├── LynkCoCryptoTest.kt        # 9 项加密/签名/会话导出单元测试
-                └── GitHubSealedBoxTest.kt     # 7 项 PyNaCl 互通/防篡改/推送映射/Cron 换算单元测试
+                └── GitHubSealedBoxTest.kt     # 8 项 PyNaCl 互通/防篡改/推送映射/Cron 换算/错峰校验单元测试
 ```
 
 ---
@@ -335,7 +336,8 @@ lynkco-assistant/
 ### 7.1 使用 Android 客户端（推荐）
 
 #### 1. 安装 APK 或从源码构建
-- **直接安装**：前往本仓库 [Releases](../../releases) 页面下载 `lynkco-assistant-v1.3.0-release.apk`（附 `SHA256SUMS.txt` 校验文件），安装到 Android 8.0+ 设备即可使用。
+- **直接安装**：前往本仓库 [Releases](../../releases) 页面下载 `lynkco-assistant-v1.3.1-release.apk`（附 `SHA256SUMS.txt` 校验文件），安装到 Android 8.0+ 设备即可使用。
+- **自动发版流水线**：每次在 [build.gradle.kts](./lynkco-app/app/build.gradle.kts) 中提升 `versionName`（及 `versionCode`）并推送至 `main` 后，[.github/workflows/release-apk.yml](./.github/workflows/release-apk.yml) 会自动检测新版本号、运行全部单测与离线自检、编译签名 APK、生成 `SHA256SUMS.txt` 并创建对应 Tag 与 GitHub Release。
 - **源码自行编译**（需 JDK 17 与 Android SDK）：
 
 ```bash
@@ -433,14 +435,14 @@ python lynkco-app/app/src/main/assets/github_template/runner.py --selftest
 # 3. 轻量签到脚本签名自检
 python lynkco_sign.py --selftest
 
-# 4. Android 客户端 16 项 JUnit 单元测试
+# 4. Android 客户端 17 项 JUnit 单元测试
 cd lynkco-app
 ./gradlew testDebugUnitTest
 ```
 
-Android 单元测试覆盖清单（共 16 项）：
+Android 单元测试覆盖清单（共 17 项）：
 - **`LynkCoCryptoTest`（9 项）**：AES-128-CBC VIN 加密、GRIC v2.1 POST 签名、GRIC GET Query 规范化、UAA H5 Query 排序与占位空行、登录密码 `AesCrypto` 小写十六进制输出、原生 UAA (`203760416`) GET/POST (`Content-MD5`) 签名、`KeyVault SIGN_IN` 动态场景签名、Python 兼容 Session JSON 导出格式。
-- **`GitHubSealedBoxTest`（7 项）**：真实 `PyNaCl` 跨语言密文解密、UTF-8 JSON 往返加解密与开销校验、Poly1305 密文篡改拒绝、仓库 URL 规范化、8 渠道推送 Secrets 映射、北京时间转 UTC 跨日 Cron 换算、Workflow YAML `# SCHEDULE_START ... # SCHEDULE_END` 块单/双定时替换。
+- **`GitHubSealedBoxTest`（8 项）**：真实 `PyNaCl` 跨语言密文解密、UTF-8 JSON 往返加解密与开销校验、Poly1305 密文篡改拒绝、仓库 URL 规范化、8 渠道推送 Secrets 映射、北京时间转 UTC 跨日 Cron 换算、Workflow YAML `# SCHEDULE_START ... # SCHEDULE_END` 块单/双定时替换、以及默认云端定时错峰（避开 UTC 00/12 点高峰与整 5 分钟刻度）校验。
 
 ---
 

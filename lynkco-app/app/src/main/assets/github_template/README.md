@@ -50,7 +50,7 @@ git push -u origin main
 
 ## 调度计划与可选通知配置
 
-- **定时调度**：每天北京时间 `08:15` 主执行、`20:15` 幂等补漏（附带 0–180 秒随机延迟防整点风控）。
+- **定时调度**：默认每天北京时间 `09:17` 主执行（`17 1 * * *`）、`21:23` 幂等补漏（`23 13 * * *`），错开 GitHub Actions UTC 00/12 点高峰与整 5 分钟刻度，并附带 0–180 秒随机延迟防整点风控。
 - **手动触发**：GitHub 仓库 → `Actions` → `LynkCo Daily Auto Check-in` → `Run workflow`，可勾选开关单项任务。
 - **可选通知 Secrets**（全部可选，在仓库 `Settings → Secrets and variables → Actions` 按需添加即生效）：
 

@@ -212,11 +212,11 @@ class SessionStore(context: Context) {
             notifyExtra = obj.optString("notifyExtra"),
             githubPollEnabled = obj.optBoolean("githubPollEnabled", true),
             lastNotifiedRunId = obj.optLong("lastNotifiedRunId", 0L),
-            githubPrimaryHour = obj.optInt("githubPrimaryHour", 8),
-            githubPrimaryMinute = obj.optInt("githubPrimaryMinute", 15),
+            githubPrimaryHour = obj.optInt("githubPrimaryHour", LynkCoSession.DEFAULT_CLOUD_PRIMARY_HOUR),
+            githubPrimaryMinute = obj.optInt("githubPrimaryMinute", LynkCoSession.DEFAULT_CLOUD_PRIMARY_MINUTE),
             githubBackupEnabled = obj.optBoolean("githubBackupEnabled", true),
-            githubBackupHour = obj.optInt("githubBackupHour", 20),
-            githubBackupMinute = obj.optInt("githubBackupMinute", 15),
+            githubBackupHour = obj.optInt("githubBackupHour", LynkCoSession.DEFAULT_CLOUD_BACKUP_HOUR),
+            githubBackupMinute = obj.optInt("githubBackupMinute", LynkCoSession.DEFAULT_CLOUD_BACKUP_MINUTE),
         )
     }
 

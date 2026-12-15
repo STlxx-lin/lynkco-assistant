@@ -69,6 +69,7 @@ import androidx.compose.ui.unit.sp
 import com.lynkco.assistant.crypto.LynkCoCrypto
 import com.lynkco.assistant.data.LynkCoSession
 import com.lynkco.assistant.data.NotifyChannelType
+import com.lynkco.assistant.network.GitHubSecretsClient
 import com.lynkco.assistant.ui.components.ButtonVariant
 import com.lynkco.assistant.ui.components.GalleryBottomSheet
 import com.lynkco.assistant.ui.components.GalleryButton
@@ -235,11 +236,11 @@ fun SettingsScreen(
                     localEnabled,
                     localH.toIntOrNull() ?: 8,
                     localM.toIntOrNull() ?: 30,
-                    cloudH.toIntOrNull() ?: 8,
-                    cloudM.toIntOrNull() ?: 15,
+                    cloudH.toIntOrNull() ?: LynkCoSession.DEFAULT_CLOUD_PRIMARY_HOUR,
+                    cloudM.toIntOrNull() ?: LynkCoSession.DEFAULT_CLOUD_PRIMARY_MINUTE,
                     backupEnabled,
-                    backupH.toIntOrNull() ?: 20,
-                    backupM.toIntOrNull() ?: 15,
+                    backupH.toIntOrNull() ?: LynkCoSession.DEFAULT_CLOUD_BACKUP_HOUR,
+                    backupM.toIntOrNull() ?: LynkCoSession.DEFAULT_CLOUD_BACKUP_MINUTE,
                 )
                 showToast("定时策略已保存")
                 currentSub = null
@@ -941,10 +942,10 @@ private fun TimerSubpage(
 
     val lh = (localH.toIntOrNull() ?: 8).coerceIn(0, 23)
     val lm = (localM.toIntOrNull() ?: 30).coerceIn(0, 59)
-    val ch = (cloudH.toIntOrNull() ?: 8).coerceIn(0, 23)
-    val cm = (cloudM.toIntOrNull() ?: 15).coerceIn(0, 59)
-    val bh = (backupH.toIntOrNull() ?: 20).coerceIn(0, 23)
-    val bm = (backupM.toIntOrNull() ?: 15).coerceIn(0, 59)
+    val ch = (cloudH.toIntOrNull() ?: LynkCoSession.DEFAULT_CLOUD_PRIMARY_HOUR).coerceIn(0, 23)
+    val cm = (cloudM.toIntOrNull() ?: LynkCoSession.DEFAULT_CLOUD_PRIMARY_MINUTE).coerceIn(0, 59)
+    val bh = (backupH.toIntOrNull() ?: LynkCoSession.DEFAULT_CLOUD_BACKUP_HOUR).coerceIn(0, 23)
+    val bm = (backupM.toIntOrNull() ?: LynkCoSession.DEFAULT_CLOUD_BACKUP_MINUTE).coerceIn(0, 59)
 
     val summary = if (backupEnabled) {
         "当前计划：本地 %02d:%02d，云端 %02d:%02d + %02d:%02d（北京时间，云端修改后需在云端页执行第 1 步生效）。".format(
@@ -956,6 +957,18 @@ private fun TimerSubpage(
         )
     }
     Text(text = summary, style = MaterialTheme.typography.bodySmall.tnum(), color = GalleryColors.InkSecondary)
+
+    val hitsPeak = GitHubSecretsClient.isGitHubSchedulePeak(ch, cm) ||
+        (backupEnabled && GitHubSecretsClient.isGitHubSchedulePeak(bh, bm))
+    Text(
+        text = if (hitsPeak) {
+            "高峰提醒：当前云端时间落在 GitHub Actions 高峰时段（08:xx / 20:xx）或整 5 分钟刻度，可能延迟 5–30 分钟甚至漏触发；推荐 09:17 / 21:23 等错峰分钟，且修改后至少提前 15–30 分钟生效。"
+        } else {
+            "错峰状态：已避开 GitHub Actions 高峰（08:xx / 20:xx）及整 5 分钟刻度；修改定时后请至少提前 15–30 分钟部署生效。"
+        },
+        style = MaterialTheme.typography.bodySmall,
+        color = if (hitsPeak) GalleryColors.Accent else GalleryColors.InkSecondary,
+    )
 }
 
 /* ==================== SUBPAGE 3: PUSH ==================== */

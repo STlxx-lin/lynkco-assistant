@@ -30,12 +30,20 @@ data class LynkCoSession(
     val notifyExtra: String = "",
     val githubPollEnabled: Boolean = true,
     val lastNotifiedRunId: Long = 0L,
-    val githubPrimaryHour: Int = 8,
-    val githubPrimaryMinute: Int = 15,
+    val githubPrimaryHour: Int = DEFAULT_CLOUD_PRIMARY_HOUR,
+    val githubPrimaryMinute: Int = DEFAULT_CLOUD_PRIMARY_MINUTE,
     val githubBackupEnabled: Boolean = true,
-    val githubBackupHour: Int = 20,
-    val githubBackupMinute: Int = 15,
-)
+    val githubBackupHour: Int = DEFAULT_CLOUD_BACKUP_HOUR,
+    val githubBackupMinute: Int = DEFAULT_CLOUD_BACKUP_MINUTE,
+) {
+    companion object {
+        // 默认避开 GitHub Actions 高峰时段（UTC 00:xx / 12:xx，即北京时间 08:xx / 20:xx）及整 5 分钟刻度
+        const val DEFAULT_CLOUD_PRIMARY_HOUR = 9
+        const val DEFAULT_CLOUD_PRIMARY_MINUTE = 17
+        const val DEFAULT_CLOUD_BACKUP_HOUR = 21
+        const val DEFAULT_CLOUD_BACKUP_MINUTE = 23
+    }
+}
 
 enum class NotifyChannelType(
     val code: String,

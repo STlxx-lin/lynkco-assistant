@@ -395,6 +395,13 @@ class GitHubSecretsClient(
             return "$m $utcHour * * *"
         }
 
+        internal fun isGitHubSchedulePeak(hourBj: Int, minuteBj: Int): Boolean {
+            val utcHour = (hourBj.coerceIn(0, 23) - 8 + 24) % 24
+            val m = minuteBj.coerceIn(0, 59)
+            // UTC 00:xx / 12:xx 为 GitHub Actions 全球定时最高峰，整 5 分钟刻度亦易拥堵延迟
+            return utcHour == 0 || utcHour == 12 || m % 5 == 0
+        }
+
         internal fun buildScheduleSummary(session: LynkCoSession): String {
             val pH = session.githubPrimaryHour.coerceIn(0, 23)
             val pM = session.githubPrimaryMinute.coerceIn(0, 59)
