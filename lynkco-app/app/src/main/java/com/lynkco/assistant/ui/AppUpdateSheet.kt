@@ -211,7 +211,7 @@ internal fun formatReleaseNotesForDisplay(rawNotes: String): String {
             break
         }
         if (skipRest) continue
-        if (trimmed.startsWith("## 领克助手") || trimmed.startsWith("完整变更对比：")) continue
+        if (trimmed.startsWith("## 领克签到助手") || trimmed.startsWith("## 领克助手") || trimmed.startsWith("完整变更对比：")) continue
         if (trimmed == "---") continue
 
         val cleaned = trimmed

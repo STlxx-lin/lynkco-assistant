@@ -194,7 +194,7 @@ def build_release_notes(
     changelog_section = extract_changelog_section(changelog_path, version_name)
 
     parts: list[str] = [
-        f"## 领克助手 (LynkCo Assistant) {tag}",
+        f"## 领克签到助手 (LynkCo Assistant) {tag}",
         "",
         f"- **版本号**：`{version_name}`（`versionCode = {version_code}`）",
         "- **构建方式**：GitHub Actions CI 自动通过全部单元测试与离线自检后签名发布",

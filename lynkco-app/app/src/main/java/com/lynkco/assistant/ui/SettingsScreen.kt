@@ -606,7 +606,7 @@ private fun SettingsDirectory(
                     BrandMark(size = 36.dp)
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "领克助手",
+                            text = "领克签到助手",
                             style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
                             color = GalleryColors.Ink,
                             maxLines = 1,
@@ -1405,7 +1405,7 @@ private fun AboutSubpage(
             BrandMark(size = 44.dp)
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(
-                    text = "领克助手 (LynkCo Assistant)",
+                    text = "领克签到助手 (LynkCo Assistant)",
                     style = MaterialTheme.typography.titleSmall,
                     color = GalleryColors.Ink,
                 )

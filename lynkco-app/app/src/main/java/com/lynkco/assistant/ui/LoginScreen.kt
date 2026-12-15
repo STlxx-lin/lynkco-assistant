@@ -126,7 +126,7 @@ fun LoginScreen(
             ) {
                 BrandMark(size = 36.dp)
                 Text(
-                    text = "领克助手",
+                    text = "领克签到助手",
                     style = MaterialTheme.typography.titleMedium.copy(fontSize = 15.5.sp),
                     color = GalleryColors.Ink,
                 )

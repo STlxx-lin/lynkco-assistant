@@ -2,6 +2,13 @@
 
 本项目遵循语义化版本号；每次修改 `lynkco-app/app/build.gradle.kts` 中的 `versionName` 并推送至 `main` 时，GitHub Actions 会自动提取本文件中对应版本的详细中文说明并发布到 GitHub Releases。
 
+## [1.3.8] - 2026-12-15
+
+### ✨ 品牌与界面更新
+- **软件名称统一更新为「领克签到助手」**：同步更新 Android 桌面启动器名称（`strings.xml`）、登录页标题、主页默认名称、设置页「关于」卡片与关于子页标题、GitHub Releases 自动发布标题及项目文档（包名 `com.lynkco.assistant` 与签名保持不变，支持直接覆盖升级）。
+
+---
+
 ## [1.3.7] - 2026-12-15
 
 ### ✨ 新增功能

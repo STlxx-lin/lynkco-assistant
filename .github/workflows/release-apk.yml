@@ -212,7 +212,7 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
-          TITLE="${TAG} — 领克助手 (LynkCo Assistant)"
+          TITLE="${TAG} — 领克签到助手 (LynkCo Assistant)"
           if [ "${FORCE_RELEASE}" = "true" ] && gh release view "${TAG}" >/dev/null 2>&1; then
             git tag -f "${TAG}" "${GITHUB_SHA}"
             git push origin "refs/tags/${TAG}" --force

@@ -31,7 +31,7 @@ class AppUpdateClientTest {
             """
             {
               "tag_name": "v1.3.2",
-              "name": "v1.3.2 — 领克助手",
+              "name": "v1.3.8 — 领克签到助手",
               "draft": false,
               "html_url": "https://github.com/STlxx-lin/lynkco-assistant/releases/tag/v1.3.2",
               "published_at": "2026-12-15T01:05:51Z",
@@ -151,7 +151,7 @@ class AppUpdateClientTest {
     @Test
     fun formatReleaseNotesForDisplayCleansMarkdownAndOmitsChecksumBlock() {
         val raw = """
-            ## 领克助手 (LynkCo Assistant) v1.3.7
+            ## 领克签到助手 (LynkCo Assistant) v1.3.8
 
             ### ✨ 新增功能
             - **详细更新日志**：自动读取 `CHANGELOG.md` 展示中文说明

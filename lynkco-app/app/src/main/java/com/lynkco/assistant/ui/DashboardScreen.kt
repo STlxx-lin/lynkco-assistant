@@ -332,14 +332,14 @@ private fun DashboardTopBar(
     onOpenSettings: () -> Unit,
 ) {
     val profile = state.dashboard?.profile
-    val displayName = profile?.displayName?.ifBlank { "领克助手" } ?: "领克助手"
+    val displayName = profile?.displayName?.ifBlank { "领克签到助手" } ?: "领克签到助手"
     val meta = if (profile != null) {
         listOfNotNull(
             profile.levelName.takeIf { it.isNotBlank() },
             "成长值 ${profile.growth}",
         ).joinToString(" · ")
     } else {
-        "领克助手"
+        "领克签到助手"
     }
 
     Column(
