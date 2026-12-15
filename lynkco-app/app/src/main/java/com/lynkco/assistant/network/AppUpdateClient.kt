@@ -12,6 +12,7 @@ import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
+import java.net.URI
 import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.coroutineContext
@@ -21,18 +22,19 @@ data class UpdateCheckResult(
     val currentVersion: String,
     val latestRelease: AppReleaseInfo?,
     val message: String,
+    val sourceHost: String = "",
 )
 
 class AppUpdateClient {
     private val apiHttp = OkHttpClient.Builder()
-        .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(20, TimeUnit.SECONDS)
+        .connectTimeout(8, TimeUnit.SECONDS)
+        .readTimeout(10, TimeUnit.SECONDS)
         .followRedirects(true)
         .build()
 
     private val downloadHttp = OkHttpClient.Builder()
-        .connectTimeout(20, TimeUnit.SECONDS)
-        .readTimeout(60, TimeUnit.SECONDS)
+        .connectTimeout(12, TimeUnit.SECONDS)
+        .readTimeout(45, TimeUnit.SECONDS)
         .followRedirects(true)
         .followSslRedirects(true)
         .build()
@@ -45,7 +47,11 @@ class AppUpdateClient {
         val normalizedRepo = GitHubSecretsClient.normalizeRepo(repo).ifBlank { BuildConfig.UPDATE_REPO }
         val apiUrl = "https://api.github.com/repos/$normalizedRepo/releases/latest"
 
-        val bodyText = fetchTextWithFallback(apiUrl, mirrorPrefix, isGitHubApi = true)
+        val (bodyText, usedUrl) = fetchTextWithFallback(
+            directUrl = apiUrl,
+            mirrorPrefix = mirrorPrefix,
+            isGitHubApi = true,
+        )
         val json = JSONObject(bodyText)
         val parsed = parseReleaseJson(json)
             ?: throw IOException("最新 Release 中未找到可安装的 APK 附件")
@@ -54,7 +60,11 @@ class AppUpdateClient {
             parsed.expectedSha256
         } else if (parsed.sha256AssetUrl.isNotBlank()) {
             runCatching {
-                val sumsText = fetchTextWithFallback(parsed.sha256AssetUrl, mirrorPrefix, isGitHubApi = false)
+                val (sumsText, _) = fetchTextWithFallback(
+                    directUrl = parsed.sha256AssetUrl,
+                    mirrorPrefix = mirrorPrefix,
+                    isGitHubApi = false,
+                )
                 extractSha256FromText(sumsText, parsed.apkName)
             }.getOrDefault("")
         } else {
@@ -63,16 +73,19 @@ class AppUpdateClient {
 
         val release = parsed.copy(expectedSha256 = resolvedSha)
         val hasUpdate = compareVersions(release.versionName, currentVersionName) > 0
+        val sourceHost = extractHostLabel(usedUrl)
+        val viaSuffix = if (sourceHost.isNotBlank()) " · 经 $sourceHost" else ""
         val message = if (hasUpdate) {
-            "发现新版本 ${release.tagName}（当前 v$currentVersionName）"
+            "发现新版本 ${release.tagName}（当前 v$currentVersionName$viaSuffix）"
         } else {
-            "当前已是最新版本（v$currentVersionName）"
+            "当前已是最新版本（v$currentVersionName$viaSuffix）"
         }
         UpdateCheckResult(
             hasUpdate = hasUpdate,
             currentVersion = currentVersionName,
             latestRelease = release,
             message = message,
+            sourceHost = sourceHost,
         )
     }
 
@@ -111,17 +124,36 @@ class AppUpdateClient {
             }
         }
 
+        // Resolve expected SHA-256 upfront so any corrupted mirror fails over automatically
+        val expectedSha = if (release.expectedSha256.isNotBlank()) {
+            release.expectedSha256
+        } else if (release.sha256AssetUrl.isNotBlank()) {
+            runCatching {
+                val (sumsText, _) = fetchTextWithFallback(
+                    directUrl = release.sha256AssetUrl,
+                    mirrorPrefix = mirrorPrefix,
+                    isGitHubApi = false,
+                )
+                extractSha256FromText(sumsText, release.apkName)
+            }.getOrDefault("")
+        } else {
+            ""
+        }
+
         val partFile = File(updatesDir, "$safeName.part")
         if (partFile.exists()) partFile.delete()
 
         val urlsToTry = buildCandidateDownloadUrls(release.apkDownloadUrl, mirrorPrefix)
         var lastError: Throwable? = null
-        var computedSha = ""
 
         for (url in urlsToTry) {
             coroutineContext.ensureActive()
             try {
-                computedSha = streamToFile(url, partFile, release.apkSizeBytes, onProgress)
+                val computedSha = streamToFile(url, partFile, release.apkSizeBytes, onProgress)
+                if (expectedSha.isNotBlank() && !computedSha.equals(expectedSha, ignoreCase = true)) {
+                    partFile.delete()
+                    throw IOException("安装包 SHA-256 校验不匹配（${extractHostLabel(url)}）")
+                }
                 lastError = null
                 break
             } catch (t: Throwable) {
@@ -132,24 +164,7 @@ class AppUpdateClient {
         }
 
         if (lastError != null) {
-            throw IOException("下载安装包失败：${lastError.message ?: "网络连接异常"}", lastError)
-        }
-
-        // Verify SHA-256 integrity if expected hash is available
-        val expectedSha = if (release.expectedSha256.isNotBlank()) {
-            release.expectedSha256
-        } else if (release.sha256AssetUrl.isNotBlank()) {
-            runCatching {
-                val sumsText = fetchTextWithFallback(release.sha256AssetUrl, mirrorPrefix, isGitHubApi = false)
-                extractSha256FromText(sumsText, release.apkName)
-            }.getOrDefault("")
-        } else {
-            ""
-        }
-
-        if (expectedSha.isNotBlank() && !computedSha.equals(expectedSha, ignoreCase = true)) {
-            partFile.delete()
-            throw IOException("安装包 SHA-256 校验失败，文件可能已损坏或被篡改，请重试")
+            throw IOException("所有加速及直连节点均下载失败：${lastError.message ?: "网络连接异常"}", lastError)
         }
 
         if (targetFile.exists()) targetFile.delete()
@@ -176,11 +191,17 @@ class AppUpdateClient {
             if (!resp.isSuccessful) {
                 throw IOException("HTTP ${resp.code}")
             }
+            val contentType = resp.header("Content-Type").orEmpty().lowercase()
+            if (contentType.startsWith("text/html") || contentType.startsWith("application/xhtml")) {
+                throw IOException("节点返回了网页而非安装包")
+            }
             val body = resp.body ?: throw IOException("空响应体")
             val contentLength = body.contentLength().takeIf { it > 0L } ?: fallbackTotalBytes
             val md = MessageDigest.getInstance("SHA-256")
             var downloaded = 0L
             var lastReportMs = 0L
+            val magicBuf = ByteArray(4)
+            var magicRead = 0
 
             body.byteStream().use { input ->
                 FileOutputStream(dest).use { output ->
@@ -189,6 +210,14 @@ class AppUpdateClient {
                         coroutineContext.ensureActive()
                         val read = input.read(buffer)
                         if (read < 0) break
+                        if (magicRead < 4) {
+                            val toCopy = minOf(4 - magicRead, read)
+                            System.arraycopy(buffer, 0, magicBuf, magicRead, toCopy)
+                            magicRead += toCopy
+                            if (magicRead == 4 && !isZipApkHeader(magicBuf)) {
+                                throw IOException("响应内容非有效 APK 文件")
+                            }
+                        }
                         output.write(buffer, 0, read)
                         md.update(buffer, 0, read)
                         downloaded += read
@@ -201,6 +230,9 @@ class AppUpdateClient {
                     output.flush()
                 }
             }
+            if (magicRead < 4 || !isZipApkHeader(magicBuf)) {
+                throw IOException("下载文件不完整或非 APK 格式")
+            }
             onProgress(downloaded, if (contentLength > 0L) contentLength else downloaded)
             return md.digest().joinToString("") { "%02X".format(it) }
         }
@@ -210,9 +242,9 @@ class AppUpdateClient {
         directUrl: String,
         mirrorPrefix: String,
         isGitHubApi: Boolean,
-    ): String {
+    ): Pair<String, String> {
         val urls = if (isGitHubApi) {
-            listOf(directUrl)
+            buildCandidateApiUrls(directUrl, mirrorPrefix)
         } else {
             buildCandidateDownloadUrls(directUrl, mirrorPrefix)
         }
@@ -232,7 +264,7 @@ class AppUpdateClient {
                     val body = resp.body?.string().orEmpty()
                     if (!resp.isSuccessful) {
                         val hint = if (resp.code == 403 && body.contains("rate limit", ignoreCase = true)) {
-                            "GitHub API 匿名请求已达频次上限，请稍后再试或使用浏览器打开"
+                            "GitHub API 请求达到频次上限"
                         } else if (resp.code == 404) {
                             "暂未找到已发布的 Release 版本"
                         } else {
@@ -240,18 +272,61 @@ class AppUpdateClient {
                         }
                         throw IOException(hint)
                     }
-                    return body
+                    if (isGitHubApi) {
+                        val trimmed = body.trim()
+                        if (!trimmed.startsWith("{")) {
+                            throw IOException("加速节点返回非 JSON 内容")
+                        }
+                        val parsed = JSONObject(trimmed)
+                        if (parsed.optString("tag_name").isBlank()) {
+                            throw IOException("加速节点返回数据缺少 tag_name")
+                        }
+                    } else {
+                        val lower = body.trimStart().lowercase()
+                        if (lower.startsWith("<!doctype") || lower.startsWith("<html")) {
+                            throw IOException("加速节点返回 HTML 异常页")
+                        }
+                    }
+                    return body to url
                 }
             } catch (t: Throwable) {
                 lastErr = t
             }
         }
-        throw IOException(lastErr?.message ?: "网络请求失败", lastErr)
+        throw IOException(lastErr?.message ?: "全部国内加速及直连节点均不可用", lastErr)
     }
 
     companion object {
         const val UPDATES_SUBDIR = "updates"
         private val SHA256_LINE_REGEX = Regex("([0-9a-fA-F]{64})")
+
+        // 默认国内加速节点池（实测同时支持 api.github.com 与 releases/download，自动故障切换并直连兜底）
+        val DEFAULT_CHINA_API_MIRRORS: List<String> = listOf(
+            "https://edgeone.gh-proxy.org/",
+            "https://cdn.gh-proxy.org/",
+            "https://hk.gh-proxy.org/",
+            "https://gh-proxy.com/",
+        )
+
+        val DEFAULT_CHINA_DOWNLOAD_MIRRORS: List<String> = listOf(
+            "https://edgeone.gh-proxy.org/",
+            "https://cdn.gh-proxy.org/",
+            "https://hk.gh-proxy.org/",
+            "https://gh-proxy.com/",
+            "https://ghfast.top/",
+        )
+
+        internal fun isZipApkHeader(bytes: ByteArray): Boolean {
+            return bytes.size >= 4 &&
+                bytes[0] == 0x50.toByte() && // 'P'
+                bytes[1] == 0x4B.toByte() && // 'K'
+                bytes[2] == 0x03.toByte() &&
+                bytes[3] == 0x04.toByte()
+        }
+
+        internal fun extractHostLabel(url: String): String {
+            return runCatching { URI(url).host.orEmpty() }.getOrDefault("")
+        }
 
         internal fun parseReleaseJson(json: JSONObject): AppReleaseInfo? {
             if (json.optBoolean("draft", false)) return null
@@ -350,32 +425,48 @@ class AppUpdateClient {
             if (text.isBlank()) return ""
             val lines = text.lines()
             if (apkName.isNotBlank()) {
-                // 1) Prefer line explicitly mentioning apkName (e.g. SHA256SUMS.txt format)
                 lines.firstOrNull { it.contains(apkName, ignoreCase = true) }?.let { line ->
                     SHA256_LINE_REGEX.find(line)?.groupValues?.get(1)?.let { return it.uppercase() }
                 }
-                // 2) Or line immediately following "SHA256 (<apkName>):"
                 for (i in lines.indices) {
                     if (lines[i].contains(apkName, ignoreCase = true) && i + 1 < lines.size) {
                         SHA256_LINE_REGEX.find(lines[i + 1])?.groupValues?.get(1)?.let { return it.uppercase() }
                     }
                 }
             }
-            // 3) Fallback: single standalone 64-hex token
             val matches = SHA256_LINE_REGEX.findAll(text).map { it.groupValues[1].uppercase() }.distinct().toList()
             return if (matches.size == 1) matches[0] else ""
         }
 
-        internal fun buildCandidateDownloadUrls(directUrl: String, mirrorPrefix: String): List<String> {
-            val trimmedPrefix = mirrorPrefix.trim()
-            if (trimmedPrefix.isBlank()) return listOf(directUrl)
-            val normalizedPrefix = if (trimmedPrefix.endsWith("/")) trimmedPrefix else "$trimmedPrefix/"
-            val mirrored = if (directUrl.startsWith(normalizedPrefix, ignoreCase = true)) {
-                directUrl
-            } else {
-                normalizedPrefix + directUrl
+        private fun applyMirrorPrefix(url: String, prefix: String): String {
+            val trimmed = prefix.trim()
+            if (trimmed.isBlank()) return url
+            val normalized = if (trimmed.endsWith("/")) trimmed else "$trimmed/"
+            return if (url.startsWith(normalized, ignoreCase = true)) url else normalized + url
+        }
+
+        internal fun buildCandidateApiUrls(directApiUrl: String, customMirrorPrefix: String): List<String> {
+            val out = mutableListOf<String>()
+            if (customMirrorPrefix.isNotBlank()) {
+                out.add(applyMirrorPrefix(directApiUrl, customMirrorPrefix))
             }
-            return listOf(mirrored, directUrl).distinct()
+            for (mirror in DEFAULT_CHINA_API_MIRRORS) {
+                out.add(applyMirrorPrefix(directApiUrl, mirror))
+            }
+            out.add(directApiUrl)
+            return out.distinct()
+        }
+
+        internal fun buildCandidateDownloadUrls(directUrl: String, customMirrorPrefix: String): List<String> {
+            val out = mutableListOf<String>()
+            if (customMirrorPrefix.isNotBlank()) {
+                out.add(applyMirrorPrefix(directUrl, customMirrorPrefix))
+            }
+            for (mirror in DEFAULT_CHINA_DOWNLOAD_MIRRORS) {
+                out.add(applyMirrorPrefix(directUrl, mirror))
+            }
+            out.add(directUrl)
+            return out.distinct()
         }
 
         internal fun sanitizeApkFileName(apkName: String, tagName: String): String {

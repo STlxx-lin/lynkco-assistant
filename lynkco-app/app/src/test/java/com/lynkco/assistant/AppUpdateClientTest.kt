@@ -93,17 +93,34 @@ class AppUpdateClientTest {
     }
 
     @Test
-    fun buildCandidateDownloadUrlsIncludesMirrorThenDirectFallback() {
-        val direct = "https://github.com/STlxx-lin/lynkco-assistant/releases/download/v1.3.2/app.apk"
-        assertEquals(listOf(direct), AppUpdateClient.buildCandidateDownloadUrls(direct, ""))
-        assertEquals(
-            listOf("https://gh-proxy.com/$direct", direct),
-            AppUpdateClient.buildCandidateDownloadUrls(direct, "https://gh-proxy.com"),
-        )
-        assertEquals(
-            listOf("https://gh-proxy.com/$direct", direct),
-            AppUpdateClient.buildCandidateDownloadUrls(direct, "https://gh-proxy.com/"),
-        )
+    fun buildCandidateUrlsUseChinaMirrorsByDefaultWithCustomPriorityAndDirectFallback() {
+        val directApi = "https://api.github.com/repos/STlxx-lin/lynkco-assistant/releases/latest"
+        val defaultApiList = AppUpdateClient.buildCandidateApiUrls(directApi, "")
+        assertEquals("https://edgeone.gh-proxy.org/$directApi", defaultApiList.first())
+        assertEquals(directApi, defaultApiList.last())
+        assertEquals(AppUpdateClient.DEFAULT_CHINA_API_MIRRORS.size + 1, defaultApiList.size)
+
+        val customApiList = AppUpdateClient.buildCandidateApiUrls(directApi, "https://my-proxy.example.cn")
+        assertEquals("https://my-proxy.example.cn/$directApi", customApiList.first())
+        assertEquals(directApi, customApiList.last())
+
+        val directDl = "https://github.com/STlxx-lin/lynkco-assistant/releases/download/v1.3.4/app.apk"
+        val defaultDlList = AppUpdateClient.buildCandidateDownloadUrls(directDl, "")
+        assertEquals("https://edgeone.gh-proxy.org/$directDl", defaultDlList.first())
+        assertTrue(defaultDlList.contains("https://ghfast.top/$directDl"))
+        assertEquals(directDl, defaultDlList.last())
+
+        // Duplicate custom mirror matching a built-in mirror should be deduplicated
+        val dedupDlList = AppUpdateClient.buildCandidateDownloadUrls(directDl, "https://gh-proxy.com/")
+        assertEquals("https://gh-proxy.com/$directDl", dedupDlList.first())
+        assertEquals(defaultDlList.size, dedupDlList.size)
+    }
+
+    @Test
+    fun zipApkHeaderValidationRejectsHtmlAndAcceptsApk() {
+        assertTrue(AppUpdateClient.isZipApkHeader(byteArrayOf(0x50, 0x4B, 0x03, 0x04)))
+        assertEquals(false, AppUpdateClient.isZipApkHeader("<htm".toByteArray()))
+        assertEquals(false, AppUpdateClient.isZipApkHeader(byteArrayOf(0x50, 0x4B)))
     }
 
     @Test

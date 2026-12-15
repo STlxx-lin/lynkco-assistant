@@ -1384,6 +1384,11 @@ private fun AboutSubpage(
         InfoRow("开源仓库", BuildConfig.UPDATE_REPO)
         GalleryHairline()
         InfoRow(
+            "更新通道",
+            if (mirrorPrefix.isNotBlank()) "自定义加速 + 国内节点兜底" else "国内加速优先（自动切换）",
+        )
+        GalleryHairline()
+        InfoRow(
             "上次检查",
             if (state.session.lastUpdateCheckMs > 0L) formatExpireMs(state.session.lastUpdateCheckMs) else "尚未检查",
         )
@@ -1450,20 +1455,20 @@ private fun AboutSubpage(
     }
 
     CollapsibleSection(
-        title = "下载加速设置（可选）",
+        title = "自定义加速节点（可选）",
         expanded = showMirror,
         onToggle = { showMirror = !showMirror },
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             GalleryTextField(
-                label = "GitHub 下载代理前缀",
+                label = "优先使用的加速代理前缀",
                 value = mirrorPrefix,
                 onValueChange = onMirrorPrefixChange,
-                placeholder = "留空则直连 GitHub，例如 https://gh-proxy.com/",
+                placeholder = "留空即默认使用内置国内多节点加速",
                 monospace = true,
             )
             Text(
-                text = "若代理下载失败会自动回退直连 GitHub，并强制校验安装包 SHA-256 完整性。",
+                text = "默认已内置国内多节点加速（edgeone / cdn / hk.gh-proxy.org、gh-proxy.com、ghfast.top）自动故障切换并支持 GitHub 直连兜底，且强制校验 APK 格式与 SHA-256 完整性。",
                 style = MaterialTheme.typography.bodySmall,
                 color = GalleryColors.InkSecondary,
             )
