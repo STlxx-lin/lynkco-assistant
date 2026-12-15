@@ -1342,6 +1342,10 @@ class LynkCoApiClient(
         val colPointRes = colPointDeferred.await()
         val calData = calDeferred.await().optJSONObject("data") ?: JSONObject()
 
+        // 官方字段语义（与 APK MineFragment / H5 user-task 一致）：
+        // - 能量体 == 成长值 == all/count.growth（H5「能量体总数」取 energy/my/growth.accountLevelVo.growth）
+        // - /app/energy/myEnergy 虽名为 energy，返回的 point/expirePoint/incomePoint 实为 Co 积分
+        //   余额/即将过期/累计获得（官方 H5「Co积分总数」取 data.point）
         val profile = UserProfile(
             id = userData.optString("id"),
             displayName = userData.optString("displayName", "领克车主"),
@@ -1351,11 +1355,10 @@ class LynkCoApiClient(
             levelName = levelVo.optString("name", "-"),
             growth = countData.optInt("growth", levelVo.optInt("growth", 0)),
             pointBalance = countData.optString("pointBalance", energyData.optString("point", "0")),
+            pointIncome = energyData.optString("incomePoint", "0"),
             couponCount = countData.optString("couponCount", "0"),
             medalCount = countData.optInt("medalCount", 0),
-            myEnergyPoint = energyData.optString("point", "0"),
-            incomeEnergyPoint = energyData.optString("incomePoint", "0"),
-            expireEnergyPoint = expireData.opt("point")?.toString() ?: "0",
+            expirePoint = expireData.opt("point")?.toString() ?: "0",
             expireDate = expireData.optString("expriedDate"),
         )
 

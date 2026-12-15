@@ -281,13 +281,15 @@
 | --- | --- | --- | --- |
 | **用户信息** | `GET https://app-services.lynkco.com.cn/auth/user/info` | 无 | `id`, `displayName`, `avatarUrl`, `mobile`, `status`, `createdAt`, `updatedAt`, `brandCode`, `channelCode`, `channelName`, `deviceId`, `hardwareDeviceId`, `deviceType`, `deviceModel`, `tenantId` |
 | **车主身份校验** | `GET https://app-services.lynkco.com.cn/app/setUp/check/car/owner` | 无 | `boolean`（如 `true`） |
-| **个人资产总览** | `GET https://app-api-gw-toc.lynkco.com/app/setUp/all/count` | 无 | `pointBalance` (Co积分), `growth` (成长值), `couponCount` (优惠券), `medalCount` (勋章), `collectionCount`, `focusCount`, `fansCount`, `publishCount` |
+| **个人资产总览** | `GET https://app-api-gw-toc.lynkco.com/app/setUp/all/count` | 无 | `pointBalance` (Co积分余额), `growth` (能量体/成长值，官方两者共用该字段), `couponCount` (优惠券), `medalCount` (勋章), `collectionCount`, `focusCount`, `fansCount`, `publishCount` |
 | **会员详细资料** | `GET https://app-api-gw-toc.lynkco.com/app/member/service/memberInFo` | 无 | `id`, `avatar`, `point`, `expirePoint`, `incomePoint`, `accountLevelVo` (`levelId`, `name`, `num`, `growth`, `icon`, `bigIcon`, `expiredAt`, `status`), `hasMedals[]` (`medalId`, `medalName`, `levelName`, `icon`, `status`), `communityIdentify`, `vehicleIdentify`, `vehicleIdentifyUrl` |
-| **我的能量体** | `GET https://app-api-gw-toc.lynkco.com/app/energy/myEnergy` | 无 | `accountId`, `userId`, `point`, `expirePoint`, `incomePoint` |
-| **能量体过期信息** | `GET https://app-api-gw-toc.lynkco.com/app/energy/expire` | 无 | `expriedDate` (如 `"2027-01-01 00:00:00"`), `point` |
-| **我的成长值** | `GET https://app-api-gw-toc.lynkco.com/app/energy/my/growth` | 无 | `accountId`, `accountLevelVo` (`growth`, `levelId`, `name`, `num`, `icon`, `bigIcon`, `createAt`, `expiredAt`) |
+| **Co 积分账户（接口名 myEnergy）** | `GET https://app-api-gw-toc.lynkco.com/app/energy/myEnergy` | 无 | `accountId`, `userId`, `point` (Co积分余额，等同 `pointBalance`), `expirePoint` (即将过期 Co积分), `incomePoint` (累计获得 Co积分) |
+| **Co 积分过期信息** | `GET https://app-api-gw-toc.lynkco.com/app/energy/expire` | 无 | `expriedDate` (如 `"2027-01-01 00:00:00"`), `point` (即将过期 Co积分) |
+| **我的能量体 / 成长值** | `GET https://app-api-gw-toc.lynkco.com/app/energy/my/growth` | 无 | `accountId`, `accountLevelVo` (`growth` 即能量体/成长值，等于 `all/count.growth`, `levelId`, `name`, `num`, `icon`, `bigIcon`, `createAt`, `expiredAt`) |
 | **能量任务合集** | `GET https://app-api-gw-toc.lynkco.com/up/api/v1/user/collection/detail/energy` | 无 | `id`, `collectionName`, `collectionCode`, `catalogueNum`, `taskNum`, `enable`, `createTime`, `updateTime`, `catalogueList[]` (`catalogueName`, `taskList`) |
 | **积分任务合集** | `GET https://app-api-gw-toc.lynkco.com/up/api/v1/user/collection/detail/point` | 无 | 同上（积分维度的任务分类与任务列表） |
+
+> **字段语义提醒**：官方 App「我的」页的「能量体」取 `all/count.growth`（与成长值同一字段，官方 `MineFragment` 绑定 `energy_body_value = growth`）；`/app/energy/myEnergy` 虽路径含 `energy`，返回的 `point/expirePoint/incomePoint` 实为 **Co 积分**（官方 H5「Co积分总数」取 `data.point`）；`/app/energy/expire` 的 `point` 是即将过期 Co 积分而非能量体。
 
 ---
 
@@ -664,7 +666,7 @@
 ### 8.3 输出文件说明
 - `collected_data/lynkco_latest.json`：最新一次完整结构化采集结果（用户、积分/能量、签到任务、绑定车辆及车况）。
 - `collected_data/history/collect_<YYYYMMDD_HHMMSS>.json`：按时间戳保存的历史快照。
-- `collected_data/lynkco_metrics.csv`：每次采集追加一行扁平化核心指标（`point_balance`, `growth`, `energy_income`, `sign_status`, `odometer_km`, `fuel_level_pct`, `dte_km`, `battery_voltage`, `latitude`, `longitude`, `unread_messages` 等，UTF-8 BOM 编码可直接用 Excel 打开）。
+- `collected_data/lynkco_metrics.csv`：每次采集追加一行扁平化核心指标（`point_balance`, `growth`（能量体/成长值）, `point_income`（累计 Co 积分）, `sign_status`, `odometer_km`, `fuel_level_pct`, `dte_km`, `battery_voltage`, `latitude`, `longitude`, `unread_messages` 等，UTF-8 BOM 编码可直接用 Excel 打开）。
 
 ### 8.4 运行示例
 ```bash

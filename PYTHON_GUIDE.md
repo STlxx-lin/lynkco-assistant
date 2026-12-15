@@ -254,7 +254,7 @@ python har_extract.py capture.har --show
 - `collected_data/lynkco_latest.json`：最近一次完整采集的原始结构化 JSON。
 - `collected_data/history/collect_YYYYMMDD_HHMMSS.json`：按时间戳归档的历史快照。
 - `collected_data/lynkco_metrics.csv`：带 UTF-8 BOM 的 Excel 友好指标时序表，每次采集追加一行，共 19 列：
-  `collected_at`, `account_id`, `display_name`, `point_balance`, `growth`, `coupon_count`, `energy_income`, `sign_status`, `continue_days`, `vin`, `plate_no`, `model_name`, `odometer_km`, `fuel_level_pct`, `dte_km`, `battery_voltage`, `latitude`, `longitude`, `unread_messages`。
+  `collected_at`, `account_id`, `display_name`, `point_balance`, `growth`（能量体/成长值）, `coupon_count`, `point_income`（累计 Co 积分）, `sign_status`, `continue_days`, `vin`, `plate_no`, `model_name`, `odometer_km`, `fuel_level_pct`, `dte_km`, `battery_voltage`, `latitude`, `longitude`, `unread_messages`。
 
 ---
 

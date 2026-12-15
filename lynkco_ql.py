@@ -1618,13 +1618,15 @@ class LynkCoQLClient:
     # ---------------- 6. 资产与可选 GRIC 车况 ----------------
     def get_asset_summary(self) -> dict[str, Any]:
         cnt = self.request(HOST_API_GW_TOC, "GET", "/app/setUp/all/count").get("data") or {}
-        eng = self.request(HOST_API_GW_TOC, "GET", "/app/energy/myEnergy").get("data") or {}
         cont = self.request(HOST_API_GW_TOC, "GET", "/up/api/v1/userReward/getContinueDaysAndSignCard").get("data") or {}
+        # 官方「能量体」与「成长值」是同一字段 all/count.growth；
+        # /app/energy/myEnergy 虽名叫 energy，返回的实为 Co 积分字段（point/expirePoint/incomePoint）。
+        growth = cnt.get("growth")
         return {
             "co_points": cnt.get("pointBalance"),
-            "growth": cnt.get("growth"),
+            "growth": growth,
             "coupon_count": cnt.get("couponCount"),
-            "energy": eng.get("incomePoint") if eng.get("incomePoint") is not None else eng.get("point"),
+            "energy": growth,
             "continue_days": cont.get("continueDays"),
             "sign_cards": cont.get("signCardNumber"),
         }
@@ -2315,8 +2317,8 @@ def main() -> int:
             continue
         assets = r["assets"]
         asset_line = (
-            f"Co积分 {assets.get('co_points')} | 能量 {assets.get('energy')} | "
-            f"成长值 {assets.get('growth')} | 券 {assets.get('coupon_count')} | "
+            f"Co积分 {assets.get('co_points')} | 能量体/成长值 {assets.get('growth')} | "
+            f"券 {assets.get('coupon_count')} | "
             f"连签 {assets.get('continue_days')}天(补签卡 {assets.get('sign_cards')})"
         )
         plain_lines.append(f"  资产: {asset_line}")

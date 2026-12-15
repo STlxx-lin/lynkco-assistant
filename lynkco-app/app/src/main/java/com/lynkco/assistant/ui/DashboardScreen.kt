@@ -336,7 +336,7 @@ private fun DashboardTopBar(
     val meta = if (profile != null) {
         listOfNotNull(
             profile.levelName.takeIf { it.isNotBlank() },
-            "成长值 ${profile.growth}",
+            "能量体 ${profile.growth}",
         ).joinToString(" · ")
     } else {
         "领克签到助手"
@@ -1376,15 +1376,15 @@ private fun AssetsTabContent(
                     ) {
                         Row(modifier = Modifier.fillMaxWidth()) {
                             AssetMetric(p.pointBalance, "Co 积分", Modifier.weight(1f))
-                            AssetMetric(p.incomeEnergyPoint, "能量体", Modifier.weight(1f))
-                            AssetMetric(p.growth.toString(), "成长值", Modifier.weight(1f))
+                            AssetMetric(p.growth.toString(), "能量体", Modifier.weight(1f))
+                            AssetMetric(p.medalCount.toString(), "勋章", Modifier.weight(1f))
                             AssetMetric(p.couponCount, "卡券", Modifier.weight(1f))
                         }
                         GalleryHairline()
                         val foot = buildString {
-                            append("勋章 ${p.medalCount} 枚")
+                            append("累计 Co 积分 ${p.pointIncome}")
                             if (p.expireDate.isNotBlank()) {
-                                append(" · 最近过期能量 ${p.expireEnergyPoint}（${p.expireDate}）")
+                                append(" · 最近过期 Co 积分 ${p.expirePoint}（${p.expireDate}）")
                             }
                         }
                         Text(

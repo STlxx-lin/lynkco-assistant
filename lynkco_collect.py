@@ -1772,7 +1772,7 @@ def save_outputs(result: dict[str, Any], out_dir: Path) -> tuple[Path, Path, Pat
         "point_balance",
         "growth",
         "coupon_count",
-        "energy_income",
+        "point_income",
         "sign_status",
         "continue_days",
         "vin",
@@ -1786,6 +1786,14 @@ def save_outputs(result: dict[str, Any], out_dir: Path) -> tuple[Path, Path, Pat
         "longitude",
         "unread_messages",
     ]
+    # 旧版 CSV 曾把 /app/energy/myEnergy.incomePoint 误命名为 energy_income，读取时无缝迁移表头
+    if csv_path.exists():
+        raw_text = csv_path.read_text(encoding="utf-8-sig")
+        csv_lines = raw_text.splitlines(keepends=True)
+        if csv_lines and "energy_income" in csv_lines[0]:
+            csv_lines[0] = csv_lines[0].replace("energy_income", "point_income")
+            csv_path.write_text("".join(csv_lines), encoding="utf-8-sig")
+
     write_header = not csv_path.exists()
     with csv_path.open("a", encoding="utf-8-sig", newline="") as fh:
         writer = csv.DictWriter(fh, fieldnames=fieldnames)
@@ -1806,7 +1814,7 @@ def save_outputs(result: dict[str, Any], out_dir: Path) -> tuple[Path, Path, Pat
                 "point_balance": counts.get("pointBalance"),
                 "growth": counts.get("growth"),
                 "coupon_count": counts.get("couponCount"),
-                "energy_income": energy.get("incomePoint"),
+                "point_income": energy.get("incomePoint"),
                 "sign_status": sday.get("signStatus"),
                 "continue_days": cont.get("continueDays"),
                 "vin": veh.get("vin"),
@@ -1838,8 +1846,8 @@ def print_summary(result: dict[str, Any]) -> None:
         f"等级={member.get('name')}, 成长值={counts.get('growth')})"
     )
     print(
-        f"[积分/能量] Co积分={counts.get('pointBalance')} | 累计能量={energy.get('incomePoint')} | "
-        f"优惠券={counts.get('couponCount')} | 勋章={counts.get('medalCount')}"
+        f"[积分/能量] Co积分={counts.get('pointBalance')} | 累计Co积分={energy.get('incomePoint')} | "
+        f"能量体/成长值={counts.get('growth')} | 优惠券={counts.get('couponCount')} | 勋章={counts.get('medalCount')}"
     )
     sign_txt = "已签到" if sday.get("signStatus") == 1 else "未签到"
     print(

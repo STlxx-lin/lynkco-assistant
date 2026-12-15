@@ -207,13 +207,15 @@ data class UserProfile(
     val avatarUrl: String,
     val isCarOwner: Boolean,
     val levelName: String,
+    // 官方「能量体」与「成长值」共用该字段（all/count.growth == energy/my/growth.accountLevelVo.growth）
     val growth: Int,
     val pointBalance: String,
+    // Co 积分累计获得（/app/energy/myEnergy.incomePoint，注意该接口返回的是 Co 积分而非能量体）
+    val pointIncome: String,
     val couponCount: String,
     val medalCount: Int,
-    val myEnergyPoint: String,
-    val incomeEnergyPoint: String,
-    val expireEnergyPoint: String,
+    // 即将过期 Co 积分（/app/energy/expire）
+    val expirePoint: String,
     val expireDate: String,
 )
 

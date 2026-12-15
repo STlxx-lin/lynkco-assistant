@@ -2,6 +2,14 @@
 
 本项目遵循语义化版本号；每次修改 `lynkco-app/app/build.gradle.kts` 中的 `versionName` 并推送至 `main` 时，GitHub Actions 会自动提取本文件中对应版本的详细中文说明并发布到 GitHub Releases。
 
+## [1.3.9] - 2026-12-15
+
+### 🐛 问题修复
+- **修复「权益」页能量体数据与官方 App 不一致**：官方「能量体」与「成长值」共用 `all/count.growth` 字段，客户端此前误将 `/app/energy/myEnergy.incomePoint` 当作能量体展示（该接口实际返回 Co 积分累计获得值）。权益指标统一为官方口径：Co 积分、能量体、勋章、卡券；底部改为展示累计 Co 积分与最近过期 Co 积分，并修正「最近过期能量」文案错误。
+- **同步修正 Python 脚本、GitHub Actions 云端脚本与采集 CSV**：`lynkco_ql.py` 与内置 `runner.py` 通知报告中的能量体改取 `growth`；`lynkco_collect.py` 将错误列名 `energy_income` 更正为 `point_income`（累计 Co 积分），旧 CSV 表头自动迁移；同步更新接口文档中的字段语义说明。
+
+---
+
 ## [1.3.8] - 2026-12-15
 
 ### ✨ 品牌与界面更新
