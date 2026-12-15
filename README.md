@@ -1,4 +1,4 @@
-# 领克助手 (LynkCo Assistant)
+# 领克签到助手 (LynkCo Assistant)
 
 <p align="center">
   <strong>领克车主全栈自动化套件：原生 Android 客户端 · GitHub Actions 云端无人值守 · 青龙面板多账号脚本 · Python 车况采集 CLI · UAA / GRIC 完整协议文档</strong>
@@ -9,7 +9,7 @@
   <img src="https://img.shields.io/badge/Kotlin-2.x%20%7C%20API%2026%2B-7F52FF?logo=kotlin&logoColor=white" alt="Kotlin" />
   <img src="https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white" alt="Python 3.10+" />
   <img src="https://img.shields.io/badge/GitHub%20Actions-Cloud%20Auto%20Check--in-2088FF?logo=githubactions&logoColor=white" alt="GitHub Actions" />
-  <img src="https://img.shields.io/badge/Release-v1.3.7-orange" alt="Release v1.3.7" />
+  <img src="https://img.shields.io/badge/Release-v1.3.8-orange" alt="Release v1.3.8" />
   <img src="https://img.shields.io/badge/Tests-Python%20%2B%2027%20JUnit%20Pass-brightgreen" alt="Tests Passing" />
   <img src="https://img.shields.io/badge/License-MIT-green" alt="MIT License" />
 </p>
@@ -22,7 +22,7 @@
 - [2. 系统架构](#2-系统架构)
 - [3. 三端核心能力对比矩阵](#3-三端核心能力对比矩阵)
 - [4. 项目已有内容全览](#4-项目已有内容全览)
-  - [4.1 原生 Android 客户端 (`lynkco-app` v1.3.7)](#41-原生-android-客户端-lynkco-app-v137)
+  - [4.1 原生 Android 客户端 (`lynkco-app` v1.3.8)](#41-原生-android-客户端-lynkco-app-v138)
   - [4.2 GitHub Actions 云端无人值守模板 (`github_template`)](#42-github-actions-云端无人值守模板-github_template)
   - [4.3 Python 工具集与青龙面板脚本（5 个脚本）](#43-python-工具集与青龙面板脚本5-个脚本)
   - [4.4 配套说明与全量协议文档](#44-配套说明与全量协议文档)
@@ -42,7 +42,7 @@
 
 ## 1. 项目简介
 
-**领克助手 (`LynkCo Assistant`)** 是一套面向量产领克车主的非官方开源全栈工具集。项目完整打通并验证了领克官方 App (`com.lynkco.customer` v4.3.x) 背后的两套核心网关体系：
+**领克签到助手 (`LynkCo Assistant`)** 是一套面向量产领克车主的非官方开源全栈工具集。项目完整打通并验证了领克官方 App (`com.lynkco.customer` v4.3.x) 背后的两套核心网关体系：
 
 1. **UAA 个人 / 积分 / 签到 / 任务 / 社区 / 领券中心网关**
    - 完整支持 **H5 渠道签名**（AliCloud API Gateway `HmacSHA256`，`X-Ca-Key=204644386`）与 **原生 Android 渠道签名**（`X-Ca-Key=203760416` + `SWGeelyCode` + `Content-MD5`）。
@@ -52,7 +52,7 @@
 
 基于上述底层协议，项目同时提供 **4 大完整组件**：
 
-- **原生 Android 客户端 (`lynkco-app` · v1.3.7)**：基于 Jetpack Compose + Material 3（Apple Pure-White Gallery 极简视觉体系）打造，开箱即用，集成极验 v4 登录、每日安全签到、月度补签日历、日常任务自动化（分享、可配置开关与自定义多行文案的随机选文评论、领地伙伴打卡）、领券中心免费券一键拉取、GRIC 实时车况看板、WorkManager 本地定时、**应用内默认国内多节点加速自动检查并下载最新 Release APK（APK 头 + SHA-256 双校验覆盖升级）**、以及**零电脑一键部署和加密同步 GitHub Actions 云端签到**。
+- **原生 Android 客户端 (`lynkco-app` · v1.3.8)**：基于 Jetpack Compose + Material 3（Apple Pure-White Gallery 极简视觉体系）打造，开箱即用，集成极验 v4 登录、每日安全签到、月度补签日历、日常任务自动化（分享、可配置开关与自定义多行文案的随机选文评论、领地伙伴打卡）、领券中心免费券一键拉取、GRIC 实时车况看板、WorkManager 本地定时、**应用内默认国内多节点加速自动检查并下载最新 Release APK（APK 头 + SHA-256 双校验覆盖升级）**、以及**零电脑一键部署和加密同步 GitHub Actions 云端签到**。
 - **GitHub Actions 云端无人值守模板 (`github_template`)**：支持早晚双定时幂等执行签到/分享/打卡/免费领券、自动续期回写 `LYNKCO_SESSION` 保活、8 种第三方渠道消息推送、GitHub Job Summary 富文本报告及登录态失效 Issue 自动告警与自愈关闭。
 - **青龙面板多账号无人值守脚本 (`lynkco_ql.py`) & Python 命令行工具集 (`lynkco_collect.py` / `lynkco_login.py` / `lynkco_sign.py` / `har_extract.py`)**：内置零强制依赖标准库兜底（含纯 Python AES-128-CBC），全面支持青龙面板订阅拉库、多账号隔离、本地持久化 + OpenAPI 双层 Token 保活、青龙 `notify.py` + 8 渠道推送、全量车况采集（JSON + Excel 友好 CSV）、无线 ADB 会话同步与 HAR 全量凭据提取。
 - **完整说明与协议文档**：涵盖青龙部署指南 ([QINGLONG_GUIDE.md](./QINGLONG_GUIDE.md))、Python 脚本完整手册 ([PYTHON_GUIDE.md](./PYTHON_GUIDE.md)) 及 720+ 行双网关逆向与接口参考手册 ([API_DOCUMENTATION.md](./API_DOCUMENTATION.md))。
@@ -64,7 +64,7 @@
 ```mermaid
 flowchart LR
     subgraph Clients["客户端与执行端"]
-        APP["Android 客户端 (v1.3.7)<br/>lynkco-app · Compose + M3 + WorkManager"]
+        APP["Android 客户端 (v1.3.8)<br/>lynkco-app · Compose + M3 + WorkManager"]
         GHA["GitHub Actions 云端模板<br/>runner.py + daily_checkin.yml"]
         CLI["Python 命令行套件<br/>lynkco_collect / login / sign / har_extract"]
     end
@@ -117,7 +117,7 @@ flowchart LR
 
 ## 4. 项目已有内容全览
 
-### 4.1 原生 Android 客户端 (`lynkco-app` v1.3.7)
+### 4.1 原生 Android 客户端 (`lynkco-app` v1.3.8)
 
 独立 Android 工程（包名 `com.lynkco.assistant`，支持 Android 8.0+ / `minSdk 26`，`compileSdk 37`，Kotlin + Jetpack Compose + Material 3 + WorkManager + OkHttp + BouncyCastle）：
 
@@ -253,7 +253,7 @@ flowchart LR
 
 ## 5. 重点打磨与已完善内容清单
 
-从早期脚本原型迭代至 **v1.3.7** 公开发行版，项目已重点攻克并完善了以下关键工程细节：
+从早期脚本原型迭代至 **v1.3.8** 公开发行版，项目已重点攻克并完善了以下关键工程细节：
 
 1. **双渠道 AliCloud 网关签名与 OkHttp `Content-Type` 精确匹配修复**
    - 完整分离 H5 Key (`204644386`) 与原生 Key (`203760416` + `SWGeelyCode` + `Content-MD5` + RFC 1123 `Date`)，解决风控接口返回 `HTTP 403 Unauthorized Consumer` 问题。
@@ -296,7 +296,7 @@ lynkco-assistant/
 ├── lynkco_login.py                            # 独立 UAA 登录、刷新与青龙变量导出工具
 ├── lynkco_sign.py                             # 轻量级社区原生安全签到 / 日历 / 补签 CLI
 ├── har_extract.py                             # 从 HAR 抓包提取 UAA + GRIC 完整会话工具
-└── lynkco-app/                                # 原生 Android 客户端工程 (com.lynkco.assistant v1.3.7)
+└── lynkco-app/                                # 原生 Android 客户端工程 (com.lynkco.assistant v1.3.8)
     ├── build.gradle.kts / settings.gradle.kts / gradle.properties
     ├── gradlew / gradlew.bat / gradle/wrapper/
     └── app/
@@ -350,7 +350,7 @@ lynkco-assistant/
 ### 7.1 使用 Android 客户端（推荐）
 
 #### 1. 安装 APK 或从源码构建
-- **直接安装**：前往本仓库 [Releases](../../releases) 页面下载 `lynkco-assistant-v1.3.7-release.apk`（附 `SHA256SUMS.txt` 校验文件），安装到 Android 8.0+ 设备即可使用；后续新版本可在 App 内默认走国内加速节点自动检测并覆盖升级。
+- **直接安装**：前往本仓库 [Releases](../../releases) 页面下载 `lynkco-assistant-v1.3.8-release.apk`（附 `SHA256SUMS.txt` 校验文件），安装到 Android 8.0+ 设备即可使用；后续新版本可在 App 内默认走国内加速节点自动检测并覆盖升级。
 - **自动发版流水线**：每次在 [CHANGELOG.md](./CHANGELOG.md) 补充新版本说明并在 [build.gradle.kts](./lynkco-app/app/build.gradle.kts) 中提升 `versionName`（及 `versionCode`）推送至 `main` 后，[.github/workflows/release-apk.yml](./.github/workflows/release-apk.yml) 会自动检测新版本号、运行全部单测与离线自检、编译签名 APK、生成含详细中文更新说明与 `SHA256SUMS.txt` 的 GitHub Release（未写 `CHANGELOG.md` 时也会自动按提交分类与正文汇总详细变更）。
 - **源码自行编译**（需 JDK 17 与 Android SDK）：
 
@@ -363,14 +363,14 @@ cd lynkco-app
 ```
 
 #### 2. 登录领克账号
-打开 **领克助手**，选择 **短信验证码登录**（推荐）、**账号密码登录** 或 **手动导入 Token** 完成登录；登录后将自动同步个人积分、能量体、任务、月度签到状态与实时车况。
+打开 **领克签到助手**，选择 **短信验证码登录**（推荐）、**账号密码登录** 或 **手动导入 Token** 完成登录；登录后将自动同步个人积分、能量体、任务、月度签到状态与实时车况。
 
 #### 3. 3 步开启 GitHub 云端每天自动签到（免手机后台保活）
 1. 在 GitHub 新建一个**私有仓库**（例如 `my-lynkco-checkin`，专门用于云端运行与保存你的加密 Secrets）。
 2. 在 GitHub 生成一个仅授权该仓库的 **Fine-grained PAT**（`Settings → Developer settings → Personal access tokens → Fine-grained tokens`），勾选以下 4 项 `Read and write` 权限：
    - `Secrets`、`Actions`、`Contents`、`Workflows`
    - *(部署完成后，日常运行仅需 `Secrets` + `Actions`；若改用 Classic PAT，仅需勾选 `repo` 与 `workflow`)*
-3. 在手机 **领克助手 → 设置 → 云端自动签到** 中填入仓库名 (`owner/repo`) 与 PAT：
+3. 在手机 **领克签到助手 → 设置 → 云端自动签到** 中填入仓库名 (`owner/repo`) 与 PAT：
    - 点击 **第 1 步「部署自动签到脚本」**：自动将脚本与工作流推送到你的私有仓库；
    - 按需在 **定时策略** 和 **结果推送** 子页设置早晚时间与通知渠道；
    - 点击 **第 2 步「同步登录信息到 GitHub」**：本地 SealedBox 加密写入 GitHub Actions Secrets；
@@ -486,7 +486,7 @@ Android 单元测试覆盖清单（共 27 项）：
 
 | 常见现象 | 原因说明 | 处理方式 |
 | --- | --- | --- |
-| `code: "user-crowded-out"` / `"user-login-invalid-expired"` | 同一账号在官方领克 App 或其他设备重新登录，旧端会话被服务端顶掉 | 在领克助手重新登录，并点击「同步登录信息到 GitHub」更新云端 Secret |
+| `code: "user-crowded-out"` / `"user-login-invalid-expired"` | 同一账号在官方领克 App 或其他设备重新登录，旧端会话被服务端顶掉 | 在领克签到助手重新登录，并点击「同步登录信息到 GitHub」更新云端 Secret |
 | `code: "untrusted.device"` | 密码登录在新生成 `deviceId` 上触发设备风控 | 按界面提示改用短信验证码登录一次完成设备绑定 |
 | `code: "40002"`（安全签到时） | `SIGN_IN` 动态密钥已轮转 | 客户端与脚本已内置自动重新拉取 `/app/signature/secret` 并重试机制 |
 | `code: "need.validate.check"`（领地伙伴打卡） | 门店打卡触发极验风控滑块 | Android 端会自动弹出极验滑块二验；GitHub Actions 无头环境会自动温和跳过 |
