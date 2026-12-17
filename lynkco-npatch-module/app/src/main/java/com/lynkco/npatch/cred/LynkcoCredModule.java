@@ -4,6 +4,7 @@ import android.content.Context;
 import android.content.pm.ApplicationInfo;
 import android.net.Uri;
 import android.os.Bundle;
+import android.os.SystemClock;
 import android.util.Log;
 
 import org.json.JSONArray;
@@ -25,6 +26,8 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.WeakHashMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.regex.Pattern;
 
 import de.robv.android.xposed.IXposedHookLoadPackage;
@@ -94,6 +97,21 @@ public class LynkcoCredModule implements IXposedHookLoadPackage {
 
     private static final Set<Object> SEEN_RESPONSES =
             Collections.newSetFromMap(new WeakHashMap<Object, Boolean>());
+
+    // Request capture (OkHttp request / response log)
+    private static final int MAX_CAPTURE_BODY = 2048;
+    private static final int MAX_CAPTURE_HEADERS = 1500;
+    private static final int MAX_CAPTURE_URL = 1600;
+    private static final Set<Object> SEEN_CAPTURE =
+            Collections.newSetFromMap(new WeakHashMap<Object, Boolean>());
+    private static final WeakHashMap<Object, Long> REQUEST_START = new WeakHashMap<>();
+    private static final ExecutorService CAPTURE_EXECUTOR =
+            Executors.newSingleThreadExecutor(r -> {
+                Thread t = new Thread(r, "LynkcoCapture");
+                t.setDaemon(true);
+                return t;
+            });
+    private static volatile boolean requestCaptureEnabled = true;
 
     @Override
     public void handleLoadPackage(XC_LoadPackage.LoadPackageParam lpparam) throws Throwable {
@@ -1132,8 +1150,13 @@ public class LynkcoCredModule implements IXposedHookLoadPackage {
                 return;
             }
             Bundle res = ctx.getContentResolver().call(PROVIDER_URI, "get_config", null, null);
-            if (res != null && res.containsKey("enabled")) {
-                captureEnabled = res.getBoolean("enabled", true);
+            if (res != null) {
+                if (res.containsKey("enabled")) {
+                    captureEnabled = res.getBoolean("enabled", true);
+                }
+                if (res.containsKey("capture_requests_enabled")) {
+                    requestCaptureEnabled = res.getBoolean("capture_requests_enabled", true);
+                }
             }
         } catch (Throwable ignored) {
         }
@@ -1220,6 +1243,11 @@ public class LynkcoCredModule implements IXposedHookLoadPackage {
                         Object req = findRequestArg(param.args);
                         if (req != null) {
                             processRequest(req, "okhttp.proceed");
+                            synchronized (REQUEST_START) {
+                                if (!REQUEST_START.containsKey(req)) {
+                                    REQUEST_START.put(req, SystemClock.elapsedRealtime());
+                                }
+                            }
                         }
                     } catch (Throwable ignored) {
                     }
@@ -1232,6 +1260,9 @@ public class LynkcoCredModule implements IXposedHookLoadPackage {
                         Object resp = param.getResult();
                         if (resp != null) {
                             processResponse(resp, req, "okhttp.proceed");
+                            captureExchange(req, resp, null, "okhttp.proceed");
+                        } else {
+                            captureExchange(req, null, param.getThrowable(), "okhttp.proceed");
                         }
                     } catch (Throwable ignored) {
                     }
@@ -1408,10 +1439,14 @@ public class LynkcoCredModule implements IXposedHookLoadPackage {
     }
 
     private static String peekResponseBody(Object response) {
+        return peekResponseBody(response, 512L * 1024L);
+    }
+
+    private static String peekResponseBody(Object response, long maxBytes) {
         try {
             Method peek = response.getClass().getMethod("peekBody", long.class);
             peek.setAccessible(true);
-            Object body = peek.invoke(response, 512L * 1024L);
+            Object body = peek.invoke(response, maxBytes);
             if (body == null) {
                 return null;
             }
@@ -1420,6 +1455,257 @@ public class LynkcoCredModule implements IXposedHookLoadPackage {
         } catch (Throwable t) {
             return null;
         }
+    }
+
+    // ---------------------------------------------------------------------
+    // Request capture (OkHttp request / response log)
+    // ---------------------------------------------------------------------
+
+    private static void captureExchange(Object request, Object response, Throwable error, String source) {
+        refreshConfig(false);
+        if (!requestCaptureEnabled) {
+            return;
+        }
+        Object key = response != null ? response : error;
+        if (key == null) {
+            return;
+        }
+        synchronized (SEEN_CAPTURE) {
+            if (SEEN_CAPTURE.contains(key)) {
+                return;
+            }
+            try {
+                SEEN_CAPTURE.add(key);
+            } catch (Throwable ignored) {
+            }
+        }
+        long duration = -1L;
+        if (request != null) {
+            synchronized (REQUEST_START) {
+                Long started = REQUEST_START.remove(request);
+                if (started != null) {
+                    duration = Math.max(0L, SystemClock.elapsedRealtime() - started);
+                }
+            }
+        }
+        try {
+            JSONObject item = new JSONObject();
+            item.put("ts", System.currentTimeMillis());
+            String url = request != null ? callStringNoArg(request, "url") : null;
+            if (url == null && request != null) {
+                url = callStringNoArg(request, "toString");
+            }
+            if (url == null && response != null) {
+                Object rq = invokeNoArg(response, "request");
+                if (rq != null) {
+                    url = callStringNoArg(rq, "url");
+                }
+            }
+            if (url == null) {
+                url = "";
+            }
+            String method = request != null ? callStringNoArg(request, "method") : null;
+            if (method == null || method.isEmpty()) {
+                method = "GET";
+            }
+            UrlInfo u = parseUrl(url);
+            item.put("method", method);
+            item.put("url", truncate(url, MAX_CAPTURE_URL));
+            item.put("host", u.host == null ? "" : u.host);
+            item.put("path", u.path == null || u.path.isEmpty() ? "/" : truncate(u.path, 300));
+            item.put("process", processName == null ? "" : processName);
+            if (duration >= 0) {
+                item.put("duration_ms", duration);
+            }
+            if (request != null) {
+                Map<String, List<String>> qh = headersToMap(invokeNoArg(request, "headers"));
+                item.put("req_headers", truncate(formatHeaders(qh), MAX_CAPTURE_HEADERS));
+                item.put("req_body", captureRequestBody(request));
+            }
+            if (response != null) {
+                int code = -1;
+                Object codeObj = invokeNoArg(response, "code");
+                if (codeObj instanceof Number) {
+                    code = ((Number) codeObj).intValue();
+                }
+                item.put("status", code);
+                Map<String, List<String>> rh = headersToMap(invokeNoArg(response, "headers"));
+                item.put("resp_headers", truncate(formatHeaders(rh), MAX_CAPTURE_HEADERS));
+                String ct = headerValue(rh, "content-type");
+                item.put("content_type", ct == null ? "" : truncate(ct, 200));
+                if (isTextualContentType(ct)) {
+                    String body = peekResponseBody(response, 8192L);
+                    if (body != null) {
+                        item.put("resp_body", truncate(body, MAX_CAPTURE_BODY));
+                    }
+                }
+            } else {
+                item.put("status", 0);
+            }
+            if (error != null) {
+                item.put("error", truncate(String.valueOf(error), 500));
+            }
+            final String payload = item.toString();
+            try {
+                CAPTURE_EXECUTOR.execute(() -> pushCaptureToProvider(payload));
+            } catch (Throwable ignored) {
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static void pushCaptureToProvider(String json) {
+        try {
+            Context ctx = findContext();
+            if (ctx == null) {
+                return;
+            }
+            Bundle b = new Bundle();
+            b.putString("json", json);
+            ctx.getContentResolver().call(PROVIDER_URI, "put_capture", null, b);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static String formatHeaders(Map<String, List<String>> hm) {
+        if (hm == null || hm.isEmpty()) {
+            return "";
+        }
+        StringBuilder sb = new StringBuilder();
+        for (Map.Entry<String, List<String>> e : hm.entrySet()) {
+            String name = e.getKey();
+            List<String> values = e.getValue();
+            if (name == null || values == null || name.startsWith(":")) {
+                continue;
+            }
+            for (String v : values) {
+                if (v == null) {
+                    continue;
+                }
+                sb.append(name).append(": ").append(v).append('\n');
+                if (sb.length() >= MAX_CAPTURE_HEADERS + 256) {
+                    return sb.toString().trim();
+                }
+            }
+        }
+        return sb.toString().trim();
+    }
+
+    private static String headerValue(Map<String, List<String>> headers, String name) {
+        if (headers == null || name == null) {
+            return null;
+        }
+        for (Map.Entry<String, List<String>> e : headers.entrySet()) {
+            if (e.getKey() != null && e.getKey().equalsIgnoreCase(name)) {
+                List<String> vals = e.getValue();
+                if (vals != null && !vals.isEmpty()) {
+                    return vals.get(0);
+                }
+            }
+        }
+        return null;
+    }
+
+    private static boolean isTextualContentType(String ct) {
+        if (ct == null) {
+            return false;
+        }
+        String s = ct.toLowerCase(Locale.ROOT);
+        if (s.contains("event-stream") || s.contains("grpc") || s.contains("websocket")) {
+            return false;
+        }
+        return s.contains("json") || s.contains("xml") || s.contains("javascript")
+                || s.contains("x-www-form-urlencoded") || s.contains("graphql")
+                || s.startsWith("text/");
+    }
+
+    private static String captureRequestBody(Object request) {
+        try {
+            Object body = invokeNoArg(request, "body");
+            if (body == null) {
+                return "";
+            }
+            Object ct = invokeNoArg(body, "contentType");
+            String type = ct != null ? String.valueOf(ct) : "";
+            if (!isTextualContentType(type)) {
+                return "";
+            }
+            long len = -1L;
+            try {
+                Method m = findNoArgMethod(body.getClass(), "contentLength");
+                if (m != null) {
+                    Object r = m.invoke(body);
+                    if (r instanceof Number) {
+                        len = ((Number) r).longValue();
+                    }
+                }
+            } catch (Throwable ignored) {
+            }
+            if (len < 0 || len > 8192L) {
+                return "";
+            }
+            try {
+                Method oneShot = findNoArgMethod(body.getClass(), "isOneShot");
+                if (oneShot != null) {
+                    Object r = oneShot.invoke(body);
+                    if (Boolean.TRUE.equals(r)) {
+                        return "";
+                    }
+                }
+            } catch (Throwable ignored) {
+            }
+            Method writeTo = null;
+            for (Method m : body.getClass().getMethods()) {
+                if (m.getName().equals("writeTo") && m.getParameterTypes().length == 1) {
+                    writeTo = m;
+                    break;
+                }
+            }
+            if (writeTo == null) {
+                return "";
+            }
+            Class<?> bufferCls = Class.forName("okio.Buffer");
+            Object buffer = bufferCls.getDeclaredConstructor().newInstance();
+            writeTo.setAccessible(true);
+            writeTo.invoke(body, buffer);
+            Object text = null;
+            try {
+                Method readString = bufferCls.getMethod("readString", java.nio.charset.Charset.class);
+                readString.setAccessible(true);
+                text = readString.invoke(buffer, StandardCharsets.UTF_8);
+            } catch (Throwable ignored) {
+            }
+            if (!(text instanceof String)) {
+                Method readUtf8 = bufferCls.getMethod("readUtf8");
+                readUtf8.setAccessible(true);
+                text = readUtf8.invoke(buffer);
+            }
+            return text instanceof String ? truncate((String) text, MAX_CAPTURE_BODY) : "";
+        } catch (Throwable t) {
+            return "";
+        }
+    }
+
+    private static Method findNoArgMethod(Class<?> clazz, String name) {
+        for (Class<?> c = clazz; c != null && c != Object.class; c = c.getSuperclass()) {
+            try {
+                Method m = c.getDeclaredMethod(name);
+                m.setAccessible(true);
+                return m;
+            } catch (NoSuchMethodException ignored) {
+            }
+        }
+        return null;
+    }
+
+    private static String truncate(String s, int maxLen) {
+        if (s == null) {
+            return "";
+        }
+        if (s.length() <= maxLen) {
+            return s;
+        }
+        return s.substring(0, maxLen) + "…(已截断)";
     }
 
     // ---------------------------------------------------------------------

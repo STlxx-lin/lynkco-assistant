@@ -204,6 +204,7 @@ adb install -r -d lynkco-npatch-module/lynkco-npatch-cred-v1.0.0.apk
 4. 在 App 内完成登录（我的 → 登录，手机号 + 验证码）。
 5. 查看凭证：
    - 桌面应用「LynkCo凭证提取」：可看模块状态、开关、当前凭证、复制 JSON、清空、刷新、打开 NPatch Manager。
+   - 同界面的「请求抓包」卡片可开关 OkHttp 请求记录（默认开启，保留最近 60 条）；「查看抓包记录」展示方法 / URL / 状态码 / 耗时，点击条目可查看请求头、请求体、响应头、响应体与错误，支持单段复制和「复制 cURL」导出。
    - 同界面的「Kiwi 守卫 (kiwi_guard.js)」卡片可配置守卫：启用/停用开关、查看/编辑脚本（默认内置 `assets/frida/kiwi_guard.js`，可保存自定义内容）、恢复内置默认脚本。配置存于本 APP 的 SharedPreferences，模块启动时通过 Provider `get_config` 读取，**重启领克 App 后生效**。
    - 或直接命令：
 

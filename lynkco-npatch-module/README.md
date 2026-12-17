@@ -70,11 +70,13 @@ cd lynkco-npatch-module
 
 安装 `lynkco-npatch-cred-v1.0.0.apk` 后桌面会出现独立应用「LynkCo凭证提取」，打开后包含：
 
-- 模块状态（是否已在目标进程加载、最近心跳、Hook 列表）
+- 模块状态卡片（是否已在目标进程加载、进程 / 最近心跳 / Hook、最近写入）
 - 捕获开关（可随时启用/停用，模块 2 秒内生效）
-- 当前凭证展示（UAA / GRIC token、设备号、账号、过期时间，可长按选择）
-- 按钮：复制 JSON、清空、刷新数据、打开 NPatch 管理器
-- 使用说明
+- 当前凭证（UAA / GRIC token、设备号、账号、过期时间，按字段分行单行预览，每项右侧「复制」可单独复制完整值）
+- 底部固定操作栏：复制 JSON、刷新数据；卡片下方另有清空、打开 NPatch 管理器
+- 请求抓包卡片（见下，查看抓包记录 / 清空记录）
+- Kiwi 守卫配置卡片（见下）
+- 使用说明（含写入位置与 adb 日志命令）
 
 模块通过自己的 `ContentProvider`（`content://com.lynkco.npatch.cred.creds`）把状态和凭证同步到软件界面，同时仍会写入上面的 `lynkco_session.json` 文件。
 
@@ -86,6 +88,16 @@ cd lynkco-npatch-module
 - 开关与自定义脚本存在共享偏好 `lynkco_cred_store`（`kiwi_guard_enabled` / `kiwi_guard_script`），
   模块在目标进程启动时通过 Provider 的 `get_config` 读取；若自定义脚本非空则写入目标
   `code_cache/kiwi_guard.js`，否则使用内置资源。改动需重启领克 App 生效。
+
+### 请求抓包
+
+模块在目标进程的 OkHttp 链路上记录每一笔请求 / 响应，通过 Provider 的 `put_capture` 追加写入本 APP 私有文件 `files/captures.jsonl`（每行一条 JSON，最新在前展示）：
+
+- **记录内容**：方法、URL、Host / Path、状态码、耗时、进程；请求头 / 请求体（文本类型、≤ 8 KB 且非 one-shot）；响应头 / 响应体（JSON / XML / 文本等，读取 8 KB 预览）；网络异常。
+- **截断与上限**：正文最多保存 2 KB、请求头最多 1500 字符；保留最近 60 条，文件超过 512 KB 时自动压缩到最近 60 条。
+- **开关**：首页「请求抓包」卡片中的「启用请求抓包」（`capture_requests_enabled`，默认开启），模块每 2 秒通过 Provider `get_config` 同步。
+- **查看**：首页「查看抓包记录」进入列表页，点击条目查看 URL、请求头、请求体、响应头、响应体与错误；每个区块可单独复制，详情页支持「复制 cURL」。
+- **范围**：只抓 OkHttp 流量；WebView / WebSocket / `text/event-stream` / 二进制响应正文不记录。
 
 步骤：
 

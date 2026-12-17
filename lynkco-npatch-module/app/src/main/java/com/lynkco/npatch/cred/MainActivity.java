@@ -6,14 +6,15 @@ import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
-import android.graphics.Color;
+import android.content.res.ColorStateList;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.RippleDrawable;
 import android.os.Bundle;
-import android.text.SpannableStringBuilder;
-import android.text.Spanned;
-import android.text.style.ForegroundColorSpan;
-import android.text.style.StyleSpan;
+import android.text.InputType;
+import android.text.Layout;
+import android.text.TextUtils;
+import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -25,36 +26,65 @@ import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.text.SimpleDateFormat;
 import java.util.Date;
 import java.util.Locale;
 
+/**
+ * Standalone UI for the credential extraction module.
+ *
+ * Visual language follows the LynkCo gallery theme (pure white cards,
+ * neutral surfaces, ink text, LynkCo orange accent).
+ */
 public class MainActivity extends Activity {
 
-    private static final int COLOR_BG = 0xFFF3F4F6;
+    private static final int COLOR_BG = 0xFFF5F5F7;
     private static final int COLOR_CARD = 0xFFFFFFFF;
-    private static final int COLOR_TEXT = 0xFF1F2937;
-    private static final int COLOR_MUTED = 0xFF6B7280;
-    private static final int COLOR_PRIMARY = 0xFF2563EB;
-    private static final int COLOR_DANGER = 0xFFDC2626;
+    private static final int COLOR_SURFACE = 0xFFF5F5F7;
+    private static final int COLOR_BORDER = 0x14111113;
+    private static final int COLOR_INK = 0xFF111113;
+    private static final int COLOR_INK_SECONDARY = 0x8C111113;
+    private static final int COLOR_INK_TERTIARY = 0x57111113;
+    private static final int COLOR_ACCENT = 0xFFE8521A;
+    private static final int COLOR_ACCENT_TINT = 0x17E8521A;
+    private static final int COLOR_DANGER = 0xFFD93025;
+    private static final int COLOR_OK = 0xFF18794E;
+    private static final int COLOR_OK_TINT = 0x1418794E;
+    private static final int COLOR_WARN = 0xFFB45309;
+    private static final int COLOR_WARN_TINT = 0x14B45309;
 
-    private TextView tvStatus;
-    private TextView tvUpdated;
-    private TextView tvCreds;
+    private static final int MAX_CONTENT_WIDTH_DP = 560;
+
+    private Typeface mediumTypeface;
+
+    private TextView statusPill;
+    private View statusDot;
+    private TextView tvStatusTitle;
+    private TextView tvStatusDesc;
+    private LinearLayout statusFields;
+    private LinearLayout credFields;
+    private TextView tvCredCount;
+    private TextView tvGuardInfo;
+    private TextView tvCapturePill;
     private Switch swEnabled;
     private Switch swGuard;
-    private TextView tvGuardInfo;
+    private Switch swCapture;
     private ScrollView scrollView;
     private boolean bindingSwitch = false;
     private boolean bindingGuard = false;
+    private boolean bindingCapture = false;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        mediumTypeface = Typeface.create("sans-serif-medium", Typeface.NORMAL);
         getWindow().setStatusBarColor(COLOR_BG);
-        getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR);
+        getWindow().setNavigationBarColor(COLOR_BG);
+        getWindow().getDecorView().setSystemUiVisibility(
+                View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
         setContentView(buildUi());
         refreshUi();
         if (scrollView != null) {
@@ -73,65 +103,64 @@ public class MainActivity extends Activity {
         scrollView = scroll;
         scroll.setBackgroundColor(COLOR_BG);
         scroll.setFillViewport(true);
+        scroll.setClipToPadding(false);
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        int pad = dp(18);
-        root.setPadding(pad, dp(24), pad, dp(32));
+        int side = contentSideDp();
+        root.setPadding(dp(side), dp(20), dp(side), dp(24));
 
-        TextView title = new TextView(this);
-        title.setText("LynkCo 凭证提取");
-        title.setTextColor(COLOR_TEXT);
-        title.setTextSize(24);
-        title.setTypeface(Typeface.DEFAULT_BOLD);
+        // Header
+        TextView title = textView("LynkCo 凭证提取", 25, COLOR_INK,
+                Typeface.create("sans-serif", Typeface.BOLD));
+        title.setLetterSpacing(-0.01f);
         root.addView(title);
 
-        TextView sub = new TextView(this);
-        sub.setText("NPatch / Xposed 模块 · 作用域 com.lynkco.customer");
-        sub.setTextColor(COLOR_MUTED);
-        sub.setTextSize(13);
-        sub.setPadding(0, dp(4), 0, dp(16));
+        TextView sub = textView("NPatch / Xposed 模块 · 作用域 com.lynkco.customer",
+                12.5f, COLOR_INK_SECONDARY, Typeface.DEFAULT);
+        sub.setPadding(0, dp(4), 0, dp(18));
         root.addView(sub);
 
         // Status card
         LinearLayout statusCard = card();
-        TextView statusTitle = sectionTitle("模块状态");
-        statusCard.addView(statusTitle);
-        tvStatus = new TextView(this);
-        tvStatus.setTextColor(COLOR_TEXT);
-        tvStatus.setTextSize(14);
-        tvStatus.setLineSpacing(0, 1.15f);
-        tvStatus.setPadding(0, dp(8), 0, 0);
-        statusCard.addView(tvStatus);
-        tvUpdated = new TextView(this);
-        tvUpdated.setTextColor(COLOR_MUTED);
-        tvUpdated.setTextSize(12);
-        tvUpdated.setPadding(0, dp(6), 0, 0);
-        statusCard.addView(tvUpdated);
+        LinearLayout statusHeader = new LinearLayout(this);
+        statusHeader.setOrientation(LinearLayout.HORIZONTAL);
+        statusHeader.setGravity(Gravity.CENTER_VERTICAL);
+        statusHeader.addView(sectionTitle("模块状态"),
+                new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        statusPill = pill("未加载", COLOR_WARN, COLOR_WARN_TINT);
+        statusHeader.addView(statusPill);
+        statusCard.addView(statusHeader);
+
+        LinearLayout stateRow = new LinearLayout(this);
+        stateRow.setOrientation(LinearLayout.HORIZONTAL);
+        stateRow.setGravity(Gravity.CENTER_VERTICAL);
+        stateRow.setPadding(0, dp(14), 0, 0);
+        statusDot = new View(this);
+        tintCircle(statusDot, COLOR_WARN);
+        LinearLayout.LayoutParams dotLp = new LinearLayout.LayoutParams(dp(8), dp(8));
+        dotLp.rightMargin = dp(8);
+        stateRow.addView(statusDot, dotLp);
+        tvStatusTitle = textView("尚未在目标进程加载", 15, COLOR_INK, mediumTypeface);
+        stateRow.addView(tvStatusTitle);
+        statusCard.addView(stateRow);
+
+        tvStatusDesc = textView("", 12.5f, COLOR_INK_SECONDARY, Typeface.DEFAULT);
+        tvStatusDesc.setLineSpacing(0, 1.35f);
+        tvStatusDesc.setPadding(0, dp(4), 0, 0);
+        statusCard.addView(tvStatusDesc);
+
+        statusFields = new LinearLayout(this);
+        statusFields.setOrientation(LinearLayout.VERTICAL);
+        statusFields.setPadding(0, dp(6), 0, 0);
+        statusCard.addView(statusFields);
         root.addView(statusCard);
 
-        // Config card
-        LinearLayout configCard = card();
-        LinearLayout switchRow = new LinearLayout(this);
-        switchRow.setOrientation(LinearLayout.HORIZONTAL);
-        switchRow.setGravity(Gravity.CENTER_VERTICAL);
-        LinearLayout switchTexts = new LinearLayout(this);
-        switchTexts.setOrientation(LinearLayout.VERTICAL);
-        switchTexts.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        TextView swTitle = new TextView(this);
-        swTitle.setText("启用凭证捕获");
-        swTitle.setTextColor(COLOR_TEXT);
-        swTitle.setTextSize(16);
-        swTitle.setTypeface(Typeface.DEFAULT_BOLD);
-        switchTexts.addView(swTitle);
-        TextView swDesc = new TextView(this);
-        swDesc.setText("关闭后模块不再写入新凭证（目标 App 重启后完全生效）");
-        swDesc.setTextColor(COLOR_MUTED);
-        swDesc.setTextSize(12);
-        swDesc.setPadding(0, dp(2), 0, 0);
-        switchTexts.addView(swDesc);
-        switchRow.addView(switchTexts);
+        // Capture switch card
+        LinearLayout captureCard = card();
         swEnabled = new Switch(this);
+        styleSwitch(swEnabled);
+        swEnabled.setContentDescription("启用凭证捕获");
         swEnabled.setOnCheckedChangeListener((buttonView, isChecked) -> {
             if (bindingSwitch) {
                 return;
@@ -140,33 +169,107 @@ public class MainActivity extends Activity {
             Toast.makeText(this, isChecked ? "已启用捕获" : "已停用捕获", Toast.LENGTH_SHORT).show();
             refreshUi();
         });
-        switchRow.addView(swEnabled);
-        configCard.addView(switchRow);
-        root.addView(configCard);
+        captureCard.addView(switchRow("启用凭证捕获",
+                "关闭后模块不再写入新凭证（目标 App 重启后完全生效）", swEnabled));
+        root.addView(captureCard);
+
+        // Credentials card
+        LinearLayout credsCard = card();
+        LinearLayout credsHeader = new LinearLayout(this);
+        credsHeader.setOrientation(LinearLayout.HORIZONTAL);
+        credsHeader.setGravity(Gravity.CENTER_VERTICAL);
+        credsHeader.addView(sectionTitle("当前凭证"),
+                new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        tvCredCount = textView("未捕获", 12, COLOR_INK_TERTIARY, mediumTypeface);
+        credsHeader.addView(tvCredCount);
+        credsCard.addView(credsHeader);
+
+        credFields = new LinearLayout(this);
+        credFields.setOrientation(LinearLayout.VERTICAL);
+        credFields.setPadding(0, dp(4), 0, 0);
+        credsCard.addView(credFields);
+        root.addView(credsCard);
+
+        // Secondary actions: destructive clear + manager
+        LinearLayout secondaryRow = new LinearLayout(this);
+        secondaryRow.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams secondaryLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        secondaryLp.bottomMargin = dp(14);
+        Button btnClear = outlineButton("清空");
+        btnClear.setTextColor(COLOR_DANGER);
+        btnClear.setOnClickListener(v -> {
+            CredStore.clearSession(this);
+            Toast.makeText(this, "已清空本机显示的凭证", Toast.LENGTH_SHORT).show();
+            refreshUi();
+        });
+        LinearLayout.LayoutParams clearLp = new LinearLayout.LayoutParams(0, dp(48), 1f);
+        clearLp.rightMargin = dp(10);
+        secondaryRow.addView(btnClear, clearLp);
+        Button btnManager = outlineButton("打开 NPatch 管理器");
+        btnManager.setOnClickListener(v -> openManager());
+        secondaryRow.addView(btnManager, new LinearLayout.LayoutParams(0, dp(48), 1.5f));
+        root.addView(secondaryRow, secondaryLp);
+
+        // Request capture card
+        LinearLayout requestCaptureCard = card();
+        LinearLayout requestCaptureHeader = new LinearLayout(this);
+        requestCaptureHeader.setOrientation(LinearLayout.HORIZONTAL);
+        requestCaptureHeader.setGravity(Gravity.CENTER_VERTICAL);
+        requestCaptureHeader.addView(sectionTitle("请求抓包"),
+                new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        tvCapturePill = pill("0 条", COLOR_INK_TERTIARY, COLOR_SURFACE);
+        requestCaptureHeader.addView(tvCapturePill);
+        requestCaptureCard.addView(requestCaptureHeader);
+
+        swCapture = new Switch(this);
+        styleSwitch(swCapture);
+        swCapture.setContentDescription("启用请求抓包");
+        swCapture.setOnCheckedChangeListener((buttonView, isChecked) -> {
+            if (bindingCapture) {
+                return;
+            }
+            CredStore.setRequestCaptureEnabled(this, isChecked);
+            Toast.makeText(this, isChecked ? "已启用请求抓包" : "已停用请求抓包", Toast.LENGTH_SHORT).show();
+            refreshUi();
+        });
+        LinearLayout requestCaptureRow = switchRow("启用请求抓包",
+                "记录目标 App 的 OkHttp 请求与响应（最多保留 60 条，正文截断至 2 KB）",
+                swCapture);
+        requestCaptureRow.setPadding(0, dp(12), 0, 0);
+        requestCaptureCard.addView(requestCaptureRow);
+
+        LinearLayout requestCaptureActions = new LinearLayout(this);
+        requestCaptureActions.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams requestCaptureActionsLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        requestCaptureActionsLp.topMargin = dp(12);
+        Button btnViewCaptures = outlineButton("查看抓包记录", 13.5f);
+        btnViewCaptures.setOnClickListener(v ->
+                startActivity(new Intent(this, CaptureActivity.class)));
+        LinearLayout.LayoutParams viewLp = new LinearLayout.LayoutParams(0, dp(44), 1.4f);
+        viewLp.rightMargin = dp(10);
+        requestCaptureActions.addView(btnViewCaptures, viewLp);
+        Button btnClearCaptures = outlineButton("清空记录", 13.5f);
+        btnClearCaptures.setTextColor(COLOR_DANGER);
+        btnClearCaptures.setOnClickListener(v -> confirmClearCaptures());
+        requestCaptureActions.addView(btnClearCaptures, new LinearLayout.LayoutParams(0, dp(44), 1f));
+        requestCaptureCard.addView(requestCaptureActions, requestCaptureActionsLp);
+        root.addView(requestCaptureCard);
 
         // Kiwi guard card
         LinearLayout guardCard = card();
-        guardCard.addView(sectionTitle("Kiwi 守卫 (kiwi_guard.js)"));
-        LinearLayout guardRow = new LinearLayout(this);
-        guardRow.setOrientation(LinearLayout.HORIZONTAL);
-        guardRow.setGravity(Gravity.CENTER_VERTICAL);
-        LinearLayout guardTexts = new LinearLayout(this);
-        guardTexts.setOrientation(LinearLayout.VERTICAL);
-        guardTexts.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        TextView guardTitle = new TextView(this);
-        guardTitle.setText("启用 Kiwi 守卫");
-        guardTitle.setTextColor(COLOR_TEXT);
-        guardTitle.setTextSize(16);
-        guardTitle.setTypeface(Typeface.DEFAULT_BOLD);
-        guardTexts.addView(guardTitle);
-        TextView guardDesc = new TextView(this);
-        guardDesc.setText("绕过 Kiwi UniverseSecNo2 启动自杀；关闭后领克 App 约 6 秒会被杀（重启领克 App 生效）");
-        guardDesc.setTextColor(COLOR_MUTED);
-        guardDesc.setTextSize(12);
-        guardDesc.setPadding(0, dp(2), 0, 0);
-        guardTexts.addView(guardDesc);
-        guardRow.addView(guardTexts);
+        LinearLayout guardHeader = new LinearLayout(this);
+        guardHeader.setOrientation(LinearLayout.HORIZONTAL);
+        guardHeader.setGravity(Gravity.CENTER_VERTICAL);
+        guardHeader.addView(sectionTitle("Kiwi 守卫"),
+                new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        guardHeader.addView(pill("kiwi_guard.js", COLOR_INK_SECONDARY, COLOR_SURFACE));
+        guardCard.addView(guardHeader);
+
         swGuard = new Switch(this);
+        styleSwitch(swGuard);
+        swGuard.setContentDescription("启用 Kiwi 守卫");
         swGuard.setOnCheckedChangeListener((buttonView, isChecked) -> {
             if (bindingGuard) {
                 return;
@@ -175,136 +278,321 @@ public class MainActivity extends Activity {
             Toast.makeText(this, isChecked ? "已启用 Kiwi 守卫" : "已停用 Kiwi 守卫", Toast.LENGTH_SHORT).show();
             refreshUi();
         });
-        guardRow.addView(swGuard);
+        LinearLayout guardRow = switchRow("启用 Kiwi 守卫",
+                "绕过 Kiwi UniverseSecNo2 启动自杀；关闭后领克 App 约 6 秒会被杀（重启领克 App 生效）",
+                swGuard);
+        guardRow.setPadding(0, dp(12), 0, 0);
         guardCard.addView(guardRow);
 
-        tvGuardInfo = new TextView(this);
-        tvGuardInfo.setTextColor(COLOR_MUTED);
-        tvGuardInfo.setTextSize(12);
-        tvGuardInfo.setPadding(0, dp(8), 0, 0);
-        guardCard.addView(tvGuardInfo);
+        LinearLayout infoBox = new LinearLayout(this);
+        infoBox.setOrientation(LinearLayout.VERTICAL);
+        infoBox.setBackground(rounded(COLOR_SURFACE, 12));
+        infoBox.setPadding(dp(12), dp(10), dp(12), dp(10));
+        tvGuardInfo = textView("", 12.5f, COLOR_INK_SECONDARY, Typeface.DEFAULT);
+        tvGuardInfo.setLineSpacing(0, 1.4f);
+        infoBox.addView(tvGuardInfo);
+        LinearLayout.LayoutParams infoLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        infoLp.topMargin = dp(12);
+        guardCard.addView(infoBox, infoLp);
 
-        Button btnEditGuard = actionButton("查看 / 编辑守卫脚本", COLOR_PRIMARY);
+        LinearLayout guardActions = new LinearLayout(this);
+        guardActions.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams guardActionsLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        guardActionsLp.topMargin = dp(12);
+        Button btnEditGuard = outlineButton("查看 / 编辑守卫脚本", 13.5f);
         btnEditGuard.setOnClickListener(v -> openGuardScriptEditor());
-        guardCard.addView(btnEditGuard);
-
-        Button btnResetGuard = actionButton("恢复内置默认脚本", 0xFF111827);
+        guardActions.addView(btnEditGuard, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(44)));
+        Button btnResetGuard = textButton("恢复内置默认脚本");
         btnResetGuard.setOnClickListener(v -> {
             CredStore.clearGuardScript(this);
             Toast.makeText(this, "已恢复内置默认 kiwi_guard.js", Toast.LENGTH_SHORT).show();
             refreshUi();
         });
-        guardCard.addView(btnResetGuard);
+        LinearLayout.LayoutParams resetLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(40));
+        resetLp.topMargin = dp(4);
+        guardActions.addView(btnResetGuard, resetLp);
+        guardCard.addView(guardActions, guardActionsLp);
         root.addView(guardCard);
-
-        // Credentials card
-        LinearLayout credsCard = card();
-        credsCard.addView(sectionTitle("当前凭证"));
-        tvCreds = new TextView(this);
-        tvCreds.setTextColor(COLOR_TEXT);
-        tvCreds.setTextSize(13);
-        tvCreds.setTypeface(Typeface.MONOSPACE);
-        tvCreds.setTextIsSelectable(true);
-        tvCreds.setLineSpacing(0, 1.2f);
-        tvCreds.setPadding(0, dp(10), 0, 0);
-        credsCard.addView(tvCreds);
-        root.addView(credsCard);
-
-        // Actions
-        LinearLayout buttonRow = new LinearLayout(this);
-        buttonRow.setOrientation(LinearLayout.HORIZONTAL);
-        buttonRow.setPadding(0, dp(4), 0, dp(4));
-        Button btnCopy = actionButton("复制 JSON", COLOR_PRIMARY);
-        btnCopy.setOnClickListener(v -> copyJson());
-        buttonRow.addView(btnCopy);
-        Button btnClear = actionButton("清空", COLOR_DANGER);
-        btnClear.setOnClickListener(v -> {
-            CredStore.clearSession(this);
-            Toast.makeText(this, "已清空本机显示的凭证", Toast.LENGTH_SHORT).show();
-            refreshUi();
-        });
-        buttonRow.addView(btnClear);
-        root.addView(buttonRow);
-
-        Button btnRefresh = actionButton("刷新数据", COLOR_PRIMARY);
-        btnRefresh.setOnClickListener(v -> refreshUi());
-        root.addView(btnRefresh);
-
-        Button btnManager = actionButton("打开 NPatch 管理器", 0xFF111827);
-        btnManager.setOnClickListener(v -> openManager());
-        root.addView(btnManager);
 
         // Help card
         LinearLayout helpCard = card();
         helpCard.addView(sectionTitle("使用说明"));
-        TextView help = new TextView(this);
-        help.setText("1. 在 NPatch 管理器中启用「LynkCo凭证提取」，作用域勾选领克 App（com.lynkco.customer）。\n"
-                + "2. 使用 NPatch 打包版领克 App 登录。模块会从网络请求、响应和会话对象中提取 UAA / GRIC 凭证。\n"
-                + "3. 返回本界面点击「刷新数据」查看结果，点击「复制 JSON」可按 .lynkco_session.json 格式复制。\n"
-                + "4. 「Kiwi 守卫」卡片可开关守卫，并可查看/编辑 kiwi_guard.js 脚本（保存在本 APP 内，重启领克 App 后生效）。\n\n"
-                + "模块同时会尝试写入：\n"
-                + "/sdcard/Android/data/com.lynkco.customer/files/lynkco_session.json\n"
-                + "也可用 adb 查看模块日志：\n"
-                + "adb logcat -s LynkcoCred");
-        help.setTextColor(COLOR_TEXT);
-        help.setTextSize(13);
-        help.setLineSpacing(0, 1.2f);
-        help.setPadding(0, dp(8), 0, 0);
-        helpCard.addView(help);
+
+        LinearLayout steps = new LinearLayout(this);
+        steps.setOrientation(LinearLayout.VERTICAL);
+        steps.setPadding(0, dp(10), 0, 0);
+        addStep(steps, 1, "在 NPatch 管理器中启用「LynkCo凭证提取」，作用域勾选领克 App（com.lynkco.customer）。");
+        addStep(steps, 2, "使用 NPatch 打包版领克 App 登录。模块会从网络请求、响应和会话对象中提取 UAA / GRIC 凭证。");
+        addStep(steps, 3, "返回本界面点击「刷新数据」查看结果；字段右侧「复制」可单独复制该项，底部「复制 JSON」可按 .lynkco_session.json 格式整体复制。");
+        addStep(steps, 4, "「Kiwi 守卫」卡片可开关守卫，并可查看/编辑 kiwi_guard.js 脚本（保存在本 APP 内，重启领克 App 后生效）。");
+        addStep(steps, 5, "「请求抓包」卡片可开关 OkHttp 请求记录；点击「查看抓包记录」查看 URL、请求头、请求体与响应，支持单字段复制及 cURL 导出。");
+        helpCard.addView(steps);
+
+        helpCard.addView(helpLabel("写入位置"));
+        helpCard.addView(codeBlock("/sdcard/Android/data/com.lynkco.customer/files/lynkco_session.json"));
+        helpCard.addView(helpLabel("模块日志"));
+        helpCard.addView(codeBlock("adb logcat -s LynkcoCred"));
         root.addView(helpCard);
 
         scroll.addView(root, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT));
-        return scroll;
+
+        // Fixed bottom action bar keeps the primary actions reachable
+        // regardless of how long the credential list grows.
+        LinearLayout container = new LinearLayout(this);
+        container.setOrientation(LinearLayout.VERTICAL);
+        container.setBackgroundColor(COLOR_BG);
+        container.addView(scroll, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        container.addView(buildBottomBar(), new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        return container;
     }
+
+    private View buildBottomBar() {
+        LinearLayout wrap = new LinearLayout(this);
+        wrap.setOrientation(LinearLayout.VERTICAL);
+        wrap.setBackgroundColor(COLOR_CARD);
+        View topLine = new View(this);
+        topLine.setBackgroundColor(COLOR_BORDER);
+        wrap.addView(topLine, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 1));
+
+        LinearLayout bar = new LinearLayout(this);
+        bar.setOrientation(LinearLayout.HORIZONTAL);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        int side = contentSideDp();
+        bar.setPadding(dp(side), dp(12), dp(side), dp(12));
+
+        Button btnCopy = accentButton("复制 JSON");
+        btnCopy.setOnClickListener(v -> copyJson());
+        LinearLayout.LayoutParams copyLp = new LinearLayout.LayoutParams(0, dp(48), 1.5f);
+        copyLp.rightMargin = dp(10);
+        bar.addView(btnCopy, copyLp);
+
+        Button btnRefresh = outlineButton("刷新数据");
+        btnRefresh.setOnClickListener(v -> refreshUi());
+        bar.addView(btnRefresh, new LinearLayout.LayoutParams(0, dp(48), 1f));
+
+        wrap.addView(bar, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        return wrap;
+    }
+
+    private int contentSideDp() {
+        int screenWidthDp = getResources().getConfiguration().screenWidthDp;
+        return Math.max(20, (screenWidthDp - MAX_CONTENT_WIDTH_DP) / 2);
+    }
+
+    // ---------------------------------------------------------------------
+    // Shared components
+    // ---------------------------------------------------------------------
 
     private LinearLayout card() {
         LinearLayout c = new LinearLayout(this);
         c.setOrientation(LinearLayout.VERTICAL);
         int p = dp(16);
         c.setPadding(p, p, p, p);
-        GradientDrawable bg = new GradientDrawable();
-        bg.setColor(COLOR_CARD);
-        bg.setCornerRadius(dp(14));
-        bg.setStroke(dp(1), 0x11000000);
+        GradientDrawable bg = rounded(COLOR_CARD, 16);
+        bg.setStroke(1, COLOR_BORDER);
         c.setBackground(bg);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.bottomMargin = dp(14);
+        lp.bottomMargin = dp(12);
         c.setLayoutParams(lp);
         return c;
     }
 
     private TextView sectionTitle(String text) {
+        return textView(text, 15, COLOR_INK, mediumTypeface);
+    }
+
+    private TextView textView(String text, float sizeSp, int color, Typeface typeface) {
         TextView tv = new TextView(this);
         tv.setText(text);
-        tv.setTextColor(COLOR_TEXT);
-        tv.setTextSize(16);
-        tv.setTypeface(Typeface.DEFAULT_BOLD);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, sizeSp);
+        tv.setTextColor(color);
+        tv.setTypeface(typeface);
         return tv;
     }
 
-    private Button actionButton(String text, int color) {
+    private TextView pill(String text, int fg, int bg) {
+        TextView tv = textView(text, 11, fg, mediumTypeface);
+        tv.setLetterSpacing(0.02f);
+        tv.setBackground(rounded(bg, 20));
+        tv.setPadding(dp(9), dp(4), dp(9), dp(4));
+        return tv;
+    }
+
+    private LinearLayout switchRow(String title, String desc, Switch sw) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout texts = new LinearLayout(this);
+        texts.setOrientation(LinearLayout.VERTICAL);
+        texts.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        texts.addView(textView(title, 15, COLOR_INK, mediumTypeface));
+        TextView d = textView(desc, 12.5f, COLOR_INK_SECONDARY, Typeface.DEFAULT);
+        d.setLineSpacing(0, 1.35f);
+        d.setPadding(0, dp(3), dp(12), 0);
+        texts.addView(d);
+        row.addView(texts);
+        row.addView(sw);
+        return row;
+    }
+
+    private void styleSwitch(Switch sw) {
+        ColorStateList thumb = new ColorStateList(
+                new int[][]{new int[]{android.R.attr.state_checked}, new int[]{}},
+                new int[]{COLOR_ACCENT, 0xFFFFFFFF});
+        ColorStateList track = new ColorStateList(
+                new int[][]{new int[]{android.R.attr.state_checked}, new int[]{}},
+                new int[]{0x66E8521A, 0x1F111113});
+        sw.setThumbTintList(thumb);
+        sw.setTrackTintList(track);
+    }
+
+    private Button accentButton(String label) {
+        return button(label, 14, 0xFFFFFFFF, COLOR_ACCENT, 0, true);
+    }
+
+    private Button outlineButton(String label) {
+        return outlineButton(label, 14);
+    }
+
+    private Button outlineButton(String label, float sizeSp) {
+        return button(label, sizeSp, COLOR_INK, COLOR_CARD, COLOR_BORDER, false);
+    }
+
+    private Button textButton(String label) {
+        return button(label, 13, COLOR_INK_SECONDARY, 0x00000000, 0, false);
+    }
+
+    private Button button(String label, float sizeSp, int textColor,
+                          int fillColor, int strokeColor, boolean lightRipple) {
         Button b = new Button(this);
-        b.setText(text);
+        b.setText(label);
         b.setAllCaps(false);
-        b.setTextColor(Color.WHITE);
-        b.setTextSize(14);
-        GradientDrawable bg = new GradientDrawable();
-        bg.setColor(color);
-        bg.setCornerRadius(dp(10));
-        b.setBackground(bg);
-        LinearLayout.LayoutParams lp;
-        if (text.equals("复制 JSON") || text.equals("清空")) {
-            lp = new LinearLayout.LayoutParams(0, dp(46), 1f);
-            lp.rightMargin = text.equals("复制 JSON") ? dp(8) : 0;
-        } else {
-            lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(46));
-            lp.topMargin = dp(8);
+        b.setTextSize(TypedValue.COMPLEX_UNIT_SP, sizeSp);
+        b.setTypeface(mediumTypeface);
+        b.setTextColor(textColor);
+        b.setLetterSpacing(0.01f);
+        b.setMinHeight(0);
+        b.setMinimumHeight(0);
+        b.setMinWidth(0);
+        b.setMinimumWidth(0);
+        b.setPadding(dp(8), 0, dp(8), 0);
+        b.setGravity(Gravity.CENTER);
+        b.setSingleLine(true);
+        b.setEllipsize(TextUtils.TruncateAt.END);
+        b.setStateListAnimator(null);
+        GradientDrawable content = rounded(fillColor, 12);
+        if (strokeColor != 0) {
+            content.setStroke(1, strokeColor);
         }
-        b.setLayoutParams(lp);
+        int rippleColor = lightRipple ? 0x33FFFFFF : 0x14111113;
+        b.setBackground(new RippleDrawable(ColorStateList.valueOf(rippleColor), content, null));
         return b;
     }
+
+    private void addStep(LinearLayout parent, int number, String text) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        if (parent.getChildCount() > 0) {
+            rowLp.topMargin = dp(12);
+        }
+        TextView badge = textView(String.valueOf(number), 11, COLOR_ACCENT, mediumTypeface);
+        badge.setGravity(Gravity.CENTER);
+        badge.setBackground(rounded(COLOR_ACCENT_TINT, 11));
+        LinearLayout.LayoutParams badgeLp = new LinearLayout.LayoutParams(dp(22), dp(22));
+        badgeLp.rightMargin = dp(10);
+        row.addView(badge, badgeLp);
+        TextView body = textView(text, 13.5f, COLOR_INK, Typeface.DEFAULT);
+        body.setLineSpacing(0, 1.4f);
+        body.setPadding(0, dp(1), 0, 0);
+        row.addView(body, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        parent.addView(row, rowLp);
+    }
+
+    private TextView helpLabel(String text) {
+        TextView tv = textView(text, 12, COLOR_INK_SECONDARY, mediumTypeface);
+        tv.setLetterSpacing(0.02f);
+        tv.setPadding(0, dp(14), 0, dp(6));
+        return tv;
+    }
+
+    private TextView codeBlock(String text) {
+        TextView tv = textView(text, 12, COLOR_INK, Typeface.MONOSPACE);
+        tv.setBackground(rounded(COLOR_SURFACE, 10));
+        tv.setPadding(dp(12), dp(10), dp(12), dp(10));
+        tv.setLineSpacing(0, 1.3f);
+        tv.setTextIsSelectable(true);
+        tv.setBreakStrategy(Layout.BREAK_STRATEGY_SIMPLE);
+        return tv;
+    }
+
+    private View divider() {
+        View v = new View(this);
+        v.setBackgroundColor(COLOR_BORDER);
+        v.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1));
+        return v;
+    }
+
+    private void addKvRow(LinearLayout parent, String label, String value, int valueColor) {
+        if (parent.getChildCount() > 0) {
+            parent.addView(divider());
+        }
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setPadding(0, dp(9), 0, dp(9));
+        TextView l = textView(label, 12.5f, COLOR_INK_SECONDARY, Typeface.DEFAULT);
+        row.addView(l, new LinearLayout.LayoutParams(dp(76), ViewGroup.LayoutParams.WRAP_CONTENT));
+        TextView v = textView(value, 13, valueColor, Typeface.DEFAULT);
+        v.setLineSpacing(0, 1.3f);
+        row.addView(v, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        parent.addView(row);
+    }
+
+    private View emptyState(String title, String body) {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setBackground(rounded(COLOR_SURFACE, 12));
+        box.setPadding(dp(14), dp(12), dp(14), dp(12));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = dp(8);
+        box.setLayoutParams(lp);
+        box.addView(textView(title, 14, COLOR_INK, mediumTypeface));
+        TextView b = textView(body, 12.5f, COLOR_INK_SECONDARY, Typeface.DEFAULT);
+        b.setLineSpacing(0, 1.4f);
+        b.setPadding(0, dp(4), 0, 0);
+        box.addView(b);
+        return box;
+    }
+
+    private void tintCircle(View dot, int color) {
+        GradientDrawable bg = new GradientDrawable();
+        bg.setShape(GradientDrawable.OVAL);
+        bg.setColor(color);
+        dot.setBackground(bg);
+    }
+
+    private GradientDrawable rounded(int color, float radiusDp) {
+        GradientDrawable d = new GradientDrawable();
+        d.setColor(color);
+        d.setCornerRadius(dp(radiusDp));
+        return d;
+    }
+
+    // ---------------------------------------------------------------------
+    // Data binding
+    // ---------------------------------------------------------------------
 
     private void refreshUi() {
         boolean enabled = CredStore.isEnabled(this);
@@ -319,29 +607,51 @@ public class MainActivity extends Activity {
         String customGuard = CredStore.getGuardScript(this);
         boolean hasCustom = customGuard != null && !customGuard.trim().isEmpty();
         String defaultGuard = readAssetText("frida/kiwi_guard.js");
-        tvGuardInfo.setText((guardEnabled ? "守卫状态：已启用" : "守卫状态：已停用")
-                + "\n脚本来源：" + (hasCustom
+        String scriptInfo = hasCustom
                 ? "自定义（" + customGuard.length() + " 字符）"
-                : "内置默认（" + defaultGuard.length() + " 字符）")
-                + "\n修改后需重启领克 App 生效");
+                : "内置默认（" + defaultGuard.length() + " 字符）";
+        tvGuardInfo.setText("守卫状态：" + (guardEnabled ? "已启用" : "已停用")
+                + "  ·  脚本来源：" + scriptInfo
+                + "\n修改脚本后需重启领克 App 生效");
 
-        tvStatus.setText(buildStatusText(enabled));
+        boolean captureEnabled = CredStore.isRequestCaptureEnabled(this);
+        bindingCapture = true;
+        swCapture.setChecked(captureEnabled);
+        bindingCapture = false;
+        refreshCapturePill();
 
-        long updated = CredStore.getUpdatedAt(this);
-        tvUpdated.setText(updated > 0
-                ? "最近写入：" + formatTime(updated)
-                : "最近写入：暂无");
+        refreshStatus(enabled);
+        refreshCreds();
+    }
 
-        String session = CredStore.getSessionJson(this);
-        if (session == null || session.trim().isEmpty()) {
-            tvCreds.setText("尚未捕获到凭证。\n\n请在 NPatch 管理器中启用本模块并勾选领克作用域，然后使用 NPatch 打包版领克 App 登录。");
-        } else {
-            tvCreds.setText(formatSession(session));
+    private void refreshCapturePill() {
+        int count = captureCount();
+        tvCapturePill.setText(count + " 条");
+        tvCapturePill.setTextColor(count > 0 ? COLOR_INK_SECONDARY : COLOR_INK_TERTIARY);
+    }
+
+    private int captureCount() {
+        try {
+            return new JSONArray(CredStore.getCapturesJson(this)).length();
+        } catch (Throwable t) {
+            return 0;
         }
     }
 
-    private String buildStatusText(boolean enabled) {
-        SpannableStringBuilder sb = new SpannableStringBuilder();
+    private void confirmClearCaptures() {
+        new AlertDialog.Builder(this)
+                .setTitle("清空抓包记录")
+                .setMessage("将删除本机保存的全部请求 / 响应记录。")
+                .setPositiveButton("清空", (d, w) -> {
+                    CredStore.clearCaptures(this);
+                    Toast.makeText(this, "已清空抓包记录", Toast.LENGTH_SHORT).show();
+                    refreshUi();
+                })
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
+    private void refreshStatus(boolean enabled) {
         String status = CredStore.getStatusJson(this);
         long statusAt = CredStore.getStatusAt(this);
         boolean loaded = false;
@@ -356,60 +666,151 @@ public class MainActivity extends Activity {
             } catch (Throwable ignored) {
             }
         }
-        String state = loaded ? "已加载到目标进程" : "尚未在目标进程加载";
-        appendBold(sb, state, loaded ? 0xFF16A34A : 0xFFD97706);
-        sb.append("\n");
-        sb.append("捕获开关：").append(enabled ? "已启用" : "已停用").append("\n");
+        int tint = loaded ? COLOR_OK : COLOR_WARN;
+        int tintBg = loaded ? COLOR_OK_TINT : COLOR_WARN_TINT;
+        statusPill.setText(loaded ? "已加载" : "未加载");
+        statusPill.setTextColor(tint);
+        statusPill.setBackground(rounded(tintBg, 20));
+        tintCircle(statusDot, tint);
+        tvStatusTitle.setText(loaded ? "已加载到目标进程" : "尚未在目标进程加载");
+        tvStatusDesc.setText(loaded
+                ? "模块正在监听目标 App 的网络请求与会话对象。"
+                : "请安装 NPatch 打包版领克 App 并在管理器中启用本模块、勾选作用域。");
+
+        statusFields.removeAllViews();
+        addKvRow(statusFields, "捕获开关", enabled ? "已启用" : "已停用", enabled ? COLOR_OK : COLOR_WARN);
         if (loaded) {
             if (!process.isEmpty()) {
-                sb.append("进程：").append(process).append("\n");
+                addKvRow(statusFields, "进程", process, COLOR_INK);
             }
             if (statusAt > 0) {
-                sb.append("最近心跳：").append(formatTime(statusAt)).append("\n");
+                addKvRow(statusFields, "最近心跳", formatTime(statusAt), COLOR_INK);
             }
             if (!hooks.isEmpty()) {
-                sb.append("Hook：").append(hooks);
+                addKvRow(statusFields, "Hook", hooks, COLOR_INK);
             }
-        } else {
-            sb.append("请安装 NPatch 打包版领克 App 并在管理器中启用本模块、勾选作用域。");
         }
-        return sb.toString();
+        long updated = CredStore.getUpdatedAt(this);
+        addKvRow(statusFields, "最近写入", updated > 0 ? formatTime(updated) : "暂无",
+                updated > 0 ? COLOR_INK : COLOR_INK_TERTIARY);
     }
 
-    private static void appendBold(SpannableStringBuilder sb, String text, int color) {
-        int start = sb.length();
-        sb.append(text);
-        int end = sb.length();
-        sb.setSpan(new StyleSpan(Typeface.BOLD), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-        sb.setSpan(new ForegroundColorSpan(color), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-    }
-
-    private String formatSession(String raw) {
+    private void refreshCreds() {
+        String session = CredStore.getSessionJson(this);
+        credFields.removeAllViews();
+        if (session == null || session.trim().isEmpty()) {
+            tvCredCount.setText("未捕获");
+            tvCredCount.setTextColor(COLOR_INK_TERTIARY);
+            credFields.addView(emptyState("尚未捕获到凭证",
+                    "请在 NPatch 管理器中启用本模块并勾选领克作用域，然后使用 NPatch 打包版领克 App 登录。"));
+            return;
+        }
         try {
-            JSONObject o = new JSONObject(raw);
-            StringBuilder sb = new StringBuilder();
-            appendField(sb, "UAA Token", o.optString("uaa_token", ""));
-            appendField(sb, "UAA Refresh Token", o.optString("uaa_refresh_token", ""));
-            appendField(sb, "UAA Device ID", o.optString("uaa_device_id", ""));
-            appendField(sb, "Account ID", o.optString("account_id", ""));
-            appendField(sb, "GRIC Access Token", o.optString("gric_access_token", ""));
-            appendField(sb, "GRIC Refresh Token", o.optString("gric_refresh_token", ""));
-            appendField(sb, "GRIC Device ID", o.optString("gric_device_id", ""));
-            appendField(sb, "GRIC User ID", o.optString("gric_user_id", ""));
+            JSONObject o = new JSONObject(session);
+            int count = 0;
+            count += addCredField("UAA Token", o.optString("uaa_token", ""));
+            count += addCredField("UAA Refresh Token", o.optString("uaa_refresh_token", ""));
+            count += addCredField("UAA Device ID", o.optString("uaa_device_id", ""));
+            count += addCredField("Account ID", o.optString("account_id", ""));
+            count += addCredField("GRIC Access Token", o.optString("gric_access_token", ""));
+            count += addCredField("GRIC Refresh Token", o.optString("gric_refresh_token", ""));
+            count += addCredField("GRIC Device ID", o.optString("gric_device_id", ""));
+            count += addCredField("GRIC User ID", o.optString("gric_user_id", ""));
             long gricExp = o.optLong("gric_expire_at", 0L);
             if (gricExp > 0) {
-                appendField(sb, "GRIC 过期时间", formatTime(gricExp));
+                boolean expired = gricExp < System.currentTimeMillis();
+                addCredRow("GRIC 过期时间",
+                        formatTime(gricExp) + (expired ? "  ·  已过期" : ""),
+                        null, expired ? COLOR_DANGER : COLOR_INK);
+                count++;
             }
-            return sb.toString().trim();
+            if (count == 0) {
+                addRawBlock(session);
+                tvCredCount.setText("原始 JSON");
+                tvCredCount.setTextColor(COLOR_INK_TERTIARY);
+            } else {
+                tvCredCount.setText(count + " 个字段");
+                tvCredCount.setTextColor(COLOR_INK_SECONDARY);
+            }
         } catch (Throwable t) {
-            return raw;
+            addRawBlock(session);
+            tvCredCount.setText("原始数据");
+            tvCredCount.setTextColor(COLOR_INK_TERTIARY);
         }
     }
 
-    private static void appendField(StringBuilder sb, String label, String value) {
-        sb.append(label).append(":\n");
-        sb.append(value == null || value.trim().isEmpty() ? "（空）" : value.trim()).append("\n\n");
+    private int addCredField(String label, String value) {
+        String v = value == null ? "" : value.trim();
+        boolean empty = v.isEmpty();
+        addCredRow(label, empty ? "（空）" : v, empty ? null : v,
+                empty ? COLOR_INK_TERTIARY : COLOR_INK);
+        return 1;
     }
+
+    private void addCredRow(String label, String display, String copyValue, int valueColor) {
+        if (credFields.getChildCount() > 0) {
+            View d = divider();
+            LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, 1);
+            dlp.topMargin = dp(10);
+            d.setLayoutParams(dlp);
+            credFields.addView(d);
+        }
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(0, dp(10), 0, 0);
+
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView l = textView(label, 12, COLOR_INK_SECONDARY, mediumTypeface);
+        l.setLetterSpacing(0.01f);
+        col.addView(l);
+
+        // Single-line preview: long JWTs stay collapsed, the copy button
+        // always hands out the complete value.
+        TextView v = textView(display, 13, valueColor, Typeface.MONOSPACE);
+        v.setPadding(0, dp(4), 0, 0);
+        v.setSingleLine(true);
+        v.setEllipsize(TextUtils.TruncateAt.END);
+        col.addView(v);
+        row.addView(col);
+
+        if (copyValue != null && !copyValue.isEmpty()) {
+            Button copy = textButton("复制");
+            copy.setTextColor(COLOR_ACCENT);
+            copy.setOnClickListener(view -> copyField(label, copyValue));
+            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, dp(40));
+            clp.leftMargin = dp(8);
+            row.addView(copy, clp);
+        }
+        credFields.addView(row);
+    }
+
+    private void copyField(String label, String value) {
+        ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+        if (cm == null) {
+            return;
+        }
+        cm.setPrimaryClip(ClipData.newPlainText(label, value));
+        Toast.makeText(this, "已复制：" + label, Toast.LENGTH_SHORT).show();
+    }
+
+    private void addRawBlock(String raw) {
+        TextView tv = textView(raw, 12.5f, COLOR_INK, Typeface.MONOSPACE);
+        tv.setLineSpacing(0, 1.35f);
+        tv.setPadding(0, dp(10), 0, 0);
+        tv.setTextIsSelectable(true);
+        tv.setBreakStrategy(Layout.BREAK_STRATEGY_SIMPLE);
+        credFields.addView(tv);
+    }
+
+    // ---------------------------------------------------------------------
+    // Actions
+    // ---------------------------------------------------------------------
 
     private void copyJson() {
         String session = CredStore.getSessionJson(this);
@@ -436,19 +837,23 @@ public class MainActivity extends Activity {
 
         EditText edit = new EditText(this);
         edit.setText(current);
-        edit.setTextSize(11);
+        edit.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
         edit.setTypeface(Typeface.MONOSPACE);
+        edit.setTextColor(COLOR_INK);
         edit.setGravity(Gravity.TOP | Gravity.START);
         edit.setHorizontallyScrolling(false);
         edit.setMinLines(12);
         edit.setMaxLines(18);
+        edit.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE
+                | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        edit.setBackground(rounded(COLOR_SURFACE, 12));
         int p = dp(12);
         edit.setPadding(p, p, p, p);
 
         ScrollView wrap = new ScrollView(this);
         wrap.addView(edit);
-        int mp = dp(16);
-        wrap.setPadding(mp, dp(8), mp, 0);
+        int mp = dp(20);
+        wrap.setPadding(mp, dp(12), mp, 0);
 
         new AlertDialog.Builder(this)
                 .setTitle("kiwi_guard.js")
@@ -518,7 +923,7 @@ public class MainActivity extends Activity {
         }
     }
 
-    private int dp(int v) {
+    private int dp(float v) {
         return Math.round(v * getResources().getDisplayMetrics().density);
     }
 }

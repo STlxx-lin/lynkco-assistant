@@ -10,7 +10,7 @@
         android:icon="@drawable/ic_module"
         android:label="LynkCo凭证提取"
         android:supportsRtl="true"
-        android:theme="@android:style/Theme.Material.Light.NoActionBar">
+        android:theme="@style/AppTheme">
 
         <activity
             android:name=".MainActivity"
@@ -21,6 +21,12 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <activity
+            android:name=".CaptureActivity"
+            android:exported="false"
+            android:label="请求抓包"
+            android:parentActivityName=".MainActivity" />
 
         <provider
             android:name=".CredentialProvider"

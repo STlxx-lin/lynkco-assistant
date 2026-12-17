@@ -256,7 +256,8 @@ flowchart LR
   - **Hook 点**：`okhttp3.Request$Builder.build()`、`RealInterceptorChain.proceed()`、`UserToken`、`SWUserSessionComponent`、`DeviceIdObserver`。
   - **捕获内容**：UAA `token` / `refreshToken` / `deviceId` / `accountId`、GRIC RS256 JWT（Access / Refresh）及过期时间，合并写入 `/sdcard/Android/data/com.lynkco.customer/files/lynkco_session.json`（字段与仓库标准会话一致，并尝试写 `/sdcard/Download/lynkco_session.json`）。
   - **独立界面**：查看模块状态与当前凭证、开关捕获、复制 JSON、清空/刷新、打开 NPatch 管理器；并可配置内置 **Kiwi 守卫**（启用开关、查看/编辑脚本、恢复默认），配置存于 SharedPreferences `lynkco_cred_store`，重启领克 App 后生效。
-  - **状态同步**：通过 `content://com.lynkco.npatch.cred.creds`（`get_state` / `get_config` 等）在模块进程与独立界面间同步状态与配置。
+  - **请求抓包**：Hook `RealInterceptorChain.proceed()` 记录 OkHttp 请求 / 响应（方法、URL、状态码、耗时、进程、头与文本正文，正文截断 2 KB、保留最近 60 条），通过 Provider `put_capture` 写入本 APP `files/captures.jsonl`；首页「查看抓包记录」进入列表页查看详情，支持单段复制与「复制 cURL」导出，默认开启（`capture_requests_enabled`）。
+  - **状态同步**：通过 `content://com.lynkco.npatch.cred.creds`（`get_state` / `get_config` / `put_capture` 等）在模块进程与独立界面间同步状态、配置与抓包记录。
 - **Kiwi 守卫 (`app/src/main/assets/frida/kiwi_guard.js` v2)**：随 Frida Gadget 17.9.1 在目标进程启动最早阶段加载，拦截 `libKwProtectSDK.so + 0x7301d0` 的 kill 包装函数，并仅对来自 Kiwi 模块调用方的 `exit/_exit/abort`（按返回地址 LR 限定）与 9/24 信号调用做拦截；主进程与 `:channel` 等子进程均加载守卫，且不 hook liblog / `android.util.Log` 以避免主线程卡顿与 ANR。
 - **重打包要点**：使用包含 360 误判修复的 NPatch 876 构建（`jar-v1.1.0-876-release.jar`）；去签等级必须 `-l 3 --hidelibs`（`-l 4` 会更快触发 `UniverseSecNo2 No13`），可 `-m` 内嵌模块或 `--manager` 本地模式（模块单独安装并在 NPatch Manager 中启用）。`-m` 为变长参数，目标 APK 必须写在 `-m` 前面。
 - **模块构建**：

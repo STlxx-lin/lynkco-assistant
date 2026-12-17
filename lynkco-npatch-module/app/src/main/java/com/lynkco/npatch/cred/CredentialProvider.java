@@ -33,6 +33,8 @@ public class CredentialProvider extends ContentProvider {
                 out.putBoolean("enabled", CredStore.isEnabled(getContext()));
                 out.putBoolean("guard_enabled", CredStore.isGuardEnabled(getContext()));
                 out.putString("guard_script", CredStore.getGuardScript(getContext()));
+                out.putBoolean("capture_requests_enabled",
+                        CredStore.isRequestCaptureEnabled(getContext()));
                 out.putBoolean("ok", true);
                 break;
             }
@@ -57,6 +59,17 @@ public class CredentialProvider extends ContentProvider {
             case "update_status": {
                 String json = extras != null ? extras.getString("json") : arg;
                 CredStore.setStatus(getContext(), json);
+                out.putBoolean("ok", true);
+                break;
+            }
+            case "put_capture": {
+                String json = extras != null ? extras.getString("json") : arg;
+                boolean ok = CredStore.appendCapture(getContext(), json);
+                out.putBoolean("ok", ok);
+                break;
+            }
+            case "clear_captures": {
+                CredStore.clearCaptures(getContext());
                 out.putBoolean("ok", true);
                 break;
             }
