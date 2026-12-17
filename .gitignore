@@ -42,6 +42,15 @@ lynkco-app/.kotlin/
 lynkco-app/build/
 lynkco-app/app/build/
 lynkco-app/local.properties
+lynkco-npatch-module/.gradle/
+lynkco-npatch-module/.kotlin/
+lynkco-npatch-module/build/
+lynkco-npatch-module/app/build/
+lynkco-npatch-module/local.properties
+lynkco-npatch-module/tools/xposed-stub/classes/
+# NPatch module UI debug scratch (screenshots / uiautomator dumps)
+lynkco-npatch-module/*.png
+lynkco-npatch-module/*.xml
 *.jks
 *.keystore
 .idea/
