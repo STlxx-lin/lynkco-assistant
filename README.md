@@ -1,7 +1,7 @@
 # 领克签到助手 (LynkCo Assistant)
 
 <p align="center">
-  <strong>领克车主全栈自动化套件：原生 Android 客户端 · GitHub Actions 云端无人值守 · 青龙面板多账号脚本 · Python 车况采集 CLI · UAA / GRIC 完整协议文档</strong>
+  <strong>领克车主全栈自动化套件：原生 Android 客户端 · GitHub Actions 云端无人值守 · 青龙面板多账号脚本 · Python 车况采集 CLI · NPatch 凭证提取模块 · UAA / GRIC 完整协议文档</strong>
 </p>
 
 <p align="center">
@@ -10,6 +10,7 @@
   <img src="https://img.shields.io/badge/Kotlin-2.x%20%7C%20API%2026%2B-7F52FF?logo=kotlin&logoColor=white" alt="Kotlin" />
   <img src="https://img.shields.io/badge/Python-3.8%2B%20Zero--Dep-3776AB?logo=python&logoColor=white" alt="Python 3.8+ Zero-Dep" />
   <a href="./QINGLONG_GUIDE.md"><img src="https://img.shields.io/badge/QingLong-Multi--Account-00B42A" alt="QingLong Multi-Account" /></a>
+  <a href="./NPATCH_GUIDE.md"><img src="https://img.shields.io/badge/NPatch-Credential%20Module-6366F1" alt="NPatch Credential Module" /></a>
   <img src="https://img.shields.io/badge/GitHub%20Actions-Cloud%20Auto%20Check--in-2088FF?logo=githubactions&logoColor=white" alt="GitHub Actions" />
   <img src="https://img.shields.io/badge/Tests-6%20Python%20%2B%2027%20JUnit%20Pass-brightgreen" alt="Tests Passing" />
   <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-green" alt="MIT License" /></a>
@@ -19,6 +20,7 @@
   <a href="https://github.com/STlxx-lin/lynkco-assistant/releases">下载最新 APK</a> ·
   <a href="./QINGLONG_GUIDE.md">青龙面板部署指南</a> ·
   <a href="./PYTHON_GUIDE.md">Python 脚本手册</a> ·
+  <a href="./NPATCH_GUIDE.md">NPatch 重打包与凭证提取指南</a> ·
   <a href="./API_DOCUMENTATION.md">UAA / GRIC 协议文档</a> ·
   <a href="./CHANGELOG.md">版本更新日志</a>
 </p>
@@ -35,6 +37,7 @@
   - [4.2 GitHub Actions 云端无人值守模板 (`github_template`)](#42-github-actions-云端无人值守模板-github_template)
   - [4.3 青龙面板脚本与 Python 命令行套件（5 个脚本）](#43-青龙面板脚本与-python-命令行套件5-个脚本)
   - [4.4 配套说明与全量协议文档](#44-配套说明与全量协议文档)
+  - [4.5 NPatch 重打包与凭证提取模块（官方 App 会话提取，进阶）](#45-npatch-重打包与凭证提取模块官方-app-会话提取进阶)
 - [5. 关键工程打磨与特性亮点](#5-关键工程打磨与特性亮点)
 - [6. 仓库目录结构与代码地图](#6-仓库目录结构与代码地图)
 - [7. 快速开始](#7-快速开始)
@@ -42,6 +45,7 @@
   - [7.2 青龙面板多账号部署（单文件零依赖）](#72-青龙面板多账号部署单文件零依赖)
   - [7.3 手动部署 GitHub Actions 云端模板](#73-手动部署-github-actions-云端模板)
   - [7.4 使用 Python 命令行采集与自动化工具](#74-使用-python-命令行采集与自动化工具)
+  - [7.5 从官方 App 提取最新会话（NPatch 进阶方案）](#75-从官方-app-提取最新会话npatch-进阶方案)
 - [8. 离线测试与算法验证](#8-离线测试与算法验证)
 - [9. 安全与隐私设计](#9-安全与隐私设计)
 - [10. 常见排错速查](#10-常见排错速查)
@@ -59,7 +63,7 @@
 2. **GRIC 车联网 TSP v2.1 网关**
    - 完整实现 **GRIC v2.1 `HMAC-SHA256`** 21 白名单请求头签名、**`AES-128-CBC` VIN 车架号加密 (`X-VEHICLE-IDENTIFIER`)**、多车型 `tspHost` 动态路由以及通过 UAA OAuth2 `accessCode` 自动换取/续期 **RS256 JWT**。
 
-基于上述底层协议，项目提供 **5 大完整组件**，所有端共用标准 `.lynkco_session.json` 会话格式，可按需单用或组合联动：
+基于上述底层协议，项目提供 **6 大完整组件**，所有端共用标准 `.lynkco_session.json` 会话格式，可按需单用或组合联动：
 
 | 你的使用场景 | 推荐方案 | 一句话说明 |
 | --- | --- | --- |
@@ -67,7 +71,8 @@
 | 零服务器、单账号免费全自动托管 | **GitHub Actions 云端模板** | 由手机 App 一键加密部署，早晚双定时幂等执行、Token 续期回写 Secret、8 渠道推送与 Issue 告警自愈 |
 | 有 NAS / 服务器 / 青龙面板，需**多账号集中管理** | **青龙面板脚本 (`lynkco_ql.py`)** | 单文件零强制依赖、支持同名多条变量、`notify.py` 原生推送、本地状态+OpenAPI 双层保活与可选车况低油量告警 |
 | 长期记录车况时序 CSV、ADB 提取或对接 Home Assistant / Grafana | **Python CLI (`lynkco_collect.py` 等)** | 全量 UAA + GRIC 采集（JSON + Excel 友好 CSV）、`--daily` 一键日常、补签与定时循环采集 |
-| 二次开发或协议研究 | **完整文档体系** | [QINGLONG_GUIDE.md](./QINGLONG_GUIDE.md) · [PYTHON_GUIDE.md](./PYTHON_GUIDE.md) · [API_DOCUMENTATION.md](./API_DOCUMENTATION.md) |
+| 需要直接沿用**官方领克 App（4.3.3 Kiwi VM 加固）**的登录会话 | **NPatch 凭证提取模块 (`lynkco-npatch-module`)** | 重打包官方 App 内嵌 Xposed 模块 + Frida 守卫，登录后自动落盘标准 `lynkco_session.json`，供青龙 / Python CLI / 客户端使用 |
+| 二次开发或协议研究 | **完整文档体系** | [QINGLONG_GUIDE.md](./QINGLONG_GUIDE.md) · [PYTHON_GUIDE.md](./PYTHON_GUIDE.md) · [NPATCH_GUIDE.md](./NPATCH_GUIDE.md) · [API_DOCUMENTATION.md](./API_DOCUMENTATION.md) |
 
 ---
 
@@ -80,6 +85,7 @@ flowchart LR
         GHA["GitHub Actions 云端模板<br/>runner.py + daily_checkin.yml"]
         QL["青龙面板多账号脚本<br/>lynkco_ql.py（零强制依赖）"]
         CLI["Python 命令行套件<br/>lynkco_collect / login / sign / har_extract"]
+        NPATCH["官方领克 App 4.3.3 (Kiwi VM)<br/>+ NPatch 凭证提取模块 / Frida 守卫"]
     end
 
     subgraph SyncNotify["同步保活与通知矩阵"]
@@ -96,6 +102,9 @@ flowchart LR
     APP -- "一键部署 & SealedBox 加密同步" --> SECRETS
     APP -- "导出 Session JSON" --> QL
     APP -- "导出 .lynkco_session.json" --> CLI
+    NPATCH -- "落盘 lynkco_session.json" --> APP
+    NPATCH -- "落盘 lynkco_session.json" --> QL
+    NPATCH -- "落盘 lynkco_session.json" --> CLI
     SECRETS <--> GHA
     SECRETS <--> QL
     GHA --> PUSH
@@ -103,6 +112,7 @@ flowchart LR
     APP -. "每 30 分钟轮询云端回执弹本机通知" .-> GHA
 
     APP --> UAA_H5 & UAA_NATIVE & GRIC
+    NPATCH --> UAA_H5 & UAA_NATIVE & GRIC
     GHA --> UAA_H5 & UAA_NATIVE
     QL --> UAA_H5 & UAA_NATIVE & GRIC
     CLI --> UAA_H5 & UAA_NATIVE & GRIC
@@ -128,6 +138,8 @@ flowchart LR
 | 定时调度 & 防风控随机延迟 | ✅（WorkManager 每日定时） | ✅（双定时 + 随机抖动） | ✅（青龙 Cron + 抖动 + 账号间隔） | ✅（`--loop --interval`） |
 | 多渠道通知 & 登录失效告警 | ✅（本机通知 + 云端 30min 轮询） | ✅（8 渠道 + Issue 自愈） | ✅（青龙 `notify.py` + 8 渠道 + 静默模式） | 控制台 / `--json` 管道输出 |
 | 外部依赖要求 | Android 8.0+ 独立 APK | `PyNaCl` | **零强制依赖（Python 3.8+ 标准库）** | **零强制依赖**（可选装加速库） |
+
+> **会话获取补充通道**：除各端自带登录方式外，仓库还提供 **NPatch 重打包 + 凭证提取模块**（详见 [NPATCH_GUIDE.md](./NPATCH_GUIDE.md)），可从官方领克 App 4.3.3（Kiwi VM 加固）中捕获 UAA / GRIC 登录凭据并输出标准 `.lynkco_session.json`，供青龙面板、Python CLI 与 Android 客户端直接使用。
 
 ---
 
@@ -228,8 +240,34 @@ flowchart LR
 | --- | --- |
 | **[QINGLONG_GUIDE.md](./QINGLONG_GUIDE.md)** | **青龙面板部署与多账号指南**：订阅拉库与单文件上传、4 种凭据获取途径、多账号环境变量全格式、25+ 环境变量速查表、本地状态 + OpenAPI 双层保活、`notify.py` 静默策略、GRIC 低油量/低电瓶提醒与排错 FAQ。 |
 | **[PYTHON_GUIDE.md](./PYTHON_GUIDE.md)** | **Python 脚本套件完整手册**：5 个脚本能力矩阵、零依赖兜底架构、`.lynkco_session.json` 跨端互通规范、各脚本全量参数与实战示例、19 列 CSV 输出字典与一键离线自检。 |
+| **[NPATCH_GUIDE.md](./NPATCH_GUIDE.md)** | **NPatch 重打包与凭证提取指南**：官方 App 4.3.3 Kiwi VM 加固分析、NPatch 360 误判修复、`UniverseSecNo2` 自杀拦截原理、模块构建、重打包命令、安装验证、常见排障与回滚步骤。 |
 | **[API_DOCUMENTATION.md](./API_DOCUMENTATION.md)** | **双网关逆向与全量接口手册（9 大章节）**：UAA H5/原生 + KeyVault、GRIC TSP v2.1 签名与加密校验向量、登录风控与会话生命周期、资产/签到/任务/分享/评论/领地伙伴打卡/领券中心/实时车况已验证接口及 APK 扩展接口索引。 |
 | **[CHANGELOG.md](./CHANGELOG.md)** | **版本更新日志**：按语义化版本记录 `v1.3.0` 至 `v1.3.9` 的详细中文更新说明，并由 CI 自动同步至 GitHub Releases。 |
+
+---
+
+### 4.5 NPatch 重打包与凭证提取模块（官方 App 会话提取，进阶）
+
+> 完整背景、逆向分析、构建/安装/排障/回滚步骤见 👉 **[NPATCH_GUIDE.md](./NPATCH_GUIDE.md)** · 模块源码与构建说明见 [`lynkco-npatch-module/`](./lynkco-npatch-module/)
+
+官方领克 App (`com.lynkco.customer` 4.3.3) 使用 **Kiwi VM** 加固，直接重打包会被 `UniverseSecNo2` 反篡改检查在启动约 6 秒时通过内联 `svc #0` 发出 `kill(getpid(), 24/9)` 自杀。仓库提供一套已验证的 NPatch 重打包 + 凭证提取模块方案：
+
+- **凭证提取模块 (`lynkco-npatch-module/`)**：旧版 Xposed API 模块，作用域 `com.lynkco.customer`，包名 `com.lynkco.npatch.cred`，带独立桌面界面「LynkCo凭证提取」。
+  - **Hook 点**：`okhttp3.Request$Builder.build()`、`RealInterceptorChain.proceed()`、`UserToken`、`SWUserSessionComponent`、`DeviceIdObserver`。
+  - **捕获内容**：UAA `token` / `refreshToken` / `deviceId` / `accountId`、GRIC RS256 JWT（Access / Refresh）及过期时间，合并写入 `/sdcard/Android/data/com.lynkco.customer/files/lynkco_session.json`（字段与仓库标准会话一致，并尝试写 `/sdcard/Download/lynkco_session.json`）。
+  - **独立界面**：查看模块状态与当前凭证、开关捕获、复制 JSON、清空/刷新、打开 NPatch 管理器；并可配置内置 **Kiwi 守卫**（启用开关、查看/编辑脚本、恢复默认），配置存于 SharedPreferences `lynkco_cred_store`，重启领克 App 后生效。
+  - **状态同步**：通过 `content://com.lynkco.npatch.cred.creds`（`get_state` / `get_config` 等）在模块进程与独立界面间同步状态与配置。
+- **Kiwi 守卫 (`app/src/main/assets/frida/kiwi_guard.js` v2)**：随 Frida Gadget 17.9.1 在目标进程启动最早阶段加载，拦截 `libKwProtectSDK.so + 0x7301d0` 的 kill 包装函数，并仅对来自 Kiwi 模块调用方的 `exit/_exit/abort`（按返回地址 LR 限定）与 9/24 信号调用做拦截；主进程与 `:channel` 等子进程均加载守卫，且不 hook liblog / `android.util.Log` 以避免主线程卡顿与 ANR。
+- **重打包要点**：使用包含 360 误判修复的 NPatch 876 构建（`jar-v1.1.0-876-release.jar`）；去签等级必须 `-l 3 --hidelibs`（`-l 4` 会更快触发 `UniverseSecNo2 No13`），可 `-m` 内嵌模块或 `--manager` 本地模式（模块单独安装并在 NPatch Manager 中启用）。`-m` 为变长参数，目标 APK 必须写在 `-m` 前面。
+- **模块构建**：
+
+```bash
+cd lynkco-npatch-module
+./gradlew assembleDebug
+# 产物：app/build/outputs/apk/debug/app-debug.apk（复制为 lynkco-npatch-cred-v1.0.0.apk 供 -m 嵌入）
+```
+
+> 模块 APK、重打包产物、Frida 守卫日志与本地 Gradle 构建目录均已由 `.gitignore` 排除，仓库只保留模块源码、资产与文档。
 
 ---
 
@@ -246,6 +284,7 @@ flowchart LR
 7. **极验 Geetest v4 真环境对接与多场景复用 (`GeetestWebViewDialog.kt`)**：直接加载 `captcha4.geely.com` 官方验证页彻底消除设备环境异常风控，并统一复用于短信、密码与领地伙伴打卡二次校验。
 8. **应用内国内多节点加速自动更新 & 自动化中文 Release 流水线**：内置国内 5 节点加速池自动故障切换与直连回退，结合 Release JSON / APK 魔数 / SHA-256 三重防劫持校验与 `CHANGELOG.md` 自动生成发布说明。
 9. **全链路脱敏与跨端离线测试闭环**：全仓库源码、脚本与文档零个人凭据残留；**6 套 Python 离线自检 + 27 项 Android JUnit 单元测试**全部采用合成向量并通过验证。
+10. **Kiwi VM 反篡改逆向与 NPatch 重打包自愈**：定位 `UniverseSecNo2` 运行时解密区中的 raw-syscall kill 包装（`libKwProtectSDK.so + 0x7301d0`）与命中日志 LR（`+0x732d08` / `+0x73d30c`），用「Frida Gadget + LR 限定 exit 拦截 + 全子进程加载」绕过启动自杀；同时升级 NPatch 至 876 构建修复 `is360ProtectedApk()` 对 `assets` 中 `*360*` 条目的误判，实现重打包版官方 App 正常登录并自动导出标准会话。
 
 ---
 
@@ -261,6 +300,7 @@ lynkco-assistant/
 ├── QINGLONG_GUIDE.md                          # 青龙面板多账号部署、环境变量与双层保活指南
 ├── PYTHON_GUIDE.md                            # Python 脚本套件完整参数与使用手册
 ├── API_DOCUMENTATION.md                       # 领克 UAA / GRIC 网关签名与全量接口文档
+├── NPATCH_GUIDE.md                            # 官方 App NPatch 重打包 + 凭证提取模块说明与排障
 ├── LICENSE                                    # MIT 开源许可证
 ├── requirements.txt                           # Python CLI 可选加速依赖清单 (cryptography, requests)
 ├── lynkco_ql.py                               # 青龙面板专用多账号无人值守脚本（单文件零强制依赖）
@@ -268,6 +308,24 @@ lynkco-assistant/
 ├── lynkco_login.py                            # 独立 UAA 登录、刷新与青龙变量导出工具
 ├── lynkco_sign.py                             # 轻量级社区原生安全签到 / 日历 / 补签 CLI
 ├── har_extract.py                             # 从 HAR 抓包提取 UAA + GRIC 完整会话工具
+├── lynkco-npatch-module/                      # NPatch / Xposed 凭证提取模块 (com.lynkco.npatch.cred v1.0.0)
+│   ├── README.md                              # 模块说明、Hook 点、构建与使用
+│   ├── app/build.gradle.kts                   # compileSdk 37 / minSdk 28 / Java 17
+│   ├── app/libs/xposed-api-stub.jar           # 编译期 Xposed API 桩（compileOnly）
+│   ├── app/src/main/
+│   │   ├── AndroidManifest.xml                # 独立界面 + ContentProvider + xposed 元数据
+│   │   ├── assets/
+│   │   │   ├── xposed_init                    # 模块入口 LynkcoCredModule
+│   │   │   └── frida/
+│   │   │       ├── kiwi_guard.js              # Kiwi UniverseSecNo2 自杀拦截脚本 (v2)
+│   │   │       └── libgadget.so               # Frida Gadget 17.9.1 (android arm64)
+│   │   ├── java/com/lynkco/npatch/cred/
+│   │   │   ├── LynkcoCredModule.java          # Xposed Hook 主体与凭证合并落盘
+│   │   │   ├── CredentialProvider.java        # content://...creds 状态/凭证/配置同步
+│   │   │   ├── CredStore.java                 # SharedPreferences 状态与守卫配置存储
+│   │   │   └── MainActivity.java              # 「LynkCo凭证提取」独立界面
+│   │   └── res/drawable/ic_module.xml
+│   └── tools/xposed-stub/src/                 # 旧版 Xposed API 桩源码（编译用）
 └── lynkco-app/                                # 原生 Android 客户端工程 (com.lynkco.assistant v1.3.9)
     ├── build.gradle.kts / settings.gradle.kts / gradle.properties
     ├── gradlew / gradlew.bat / gradle/wrapper/
@@ -417,6 +475,22 @@ python lynkco_collect.py --loop --interval 300   # 每 5 分钟定时循环记�
 
 ---
 
+### 7.5 从官方 App 提取最新会话（NPatch 进阶方案）
+
+当不方便在第三方客户端重新登录、或需要直接沿用官方领克 App 会话时，可使用 **[NPATCH_GUIDE.md](./NPATCH_GUIDE.md)** 中的 NPatch 重打包 + 凭证提取方案（仅建议在个人车主自有设备上用于学习研究）：
+
+1. **构建模块**：`cd lynkco-npatch-module && ./gradlew assembleDebug`，把 `app/build/outputs/apk/debug/app-debug.apk` 复制为 `lynkco-npatch-cred-v1.0.0.apk`。
+2. **重打包官方 APK**：使用 NPatch 876 构建（`jar-v1.1.0-876-release.jar`）按 `-l 3 --hidelibs` 去签重打包，并用 `-m` 内嵌模块（或 `--manager` 本地模式单独安装模块后在 NPatch Manager 启用），详见 [NPATCH_GUIDE.md §4](./NPATCH_GUIDE.md#4-构建步骤)。
+3. **安装并登录**：安装重打包后的 APK，打开官方 App 登录；内置 Frida 守卫会拦下 `UniverseSecNo2` 自杀检查，模块自动将 UAA / GRIC 凭据写入 `/sdcard/Android/data/com.lynkco.customer/files/lynkco_session.json`，桌面应用「LynkCo凭证提取」可查看、复制、清空凭证并配置守卫。
+4. **导出给其它端使用**：
+
+```bash
+adb pull /sdcard/Android/data/com.lynkco.customer/files/lynkco_session.json .lynkco_session.json
+python lynkco_collect.py --daily
+```
+
+---
+
 ## 8. 离线测试与算法验证
 
 项目内置 **6 套 Python 离线自检 + 27 项 Android JUnit 单元测试**，无需登录真实账号即可验证全部加密、签名、解析与业务护栏：
@@ -453,7 +527,8 @@ Android 单元测试覆盖清单（共 27 项）：
 1. **零个人凭据残留**：仓库源码、文档、内置模板与 Release APK 均已完成脱敏审计，不包含任何真实手机号、VIN 车架号、账号 ID、在线 Token 或本机路径；青龙与云端推送日志自动对昵称、车牌、VIN 脱敏。
 2. **本地强加密与最小权限**：Android 端使用 Android Keystore (`AES-256-GCM`) 加密存储全部凭据，`AndroidManifest.xml` 显式声明 `allowBackup="false"` 与 `usesCleartextTraffic="false"`；Python 端保存的会话与状态文件自动尝试设置 `0600` 权限。
 3. **云端端到端加密**：手机端通过纯 JVM Libsodium `crypto_box_seal` 使用目标仓库公钥本地加密后再上传至 GitHub Actions Secrets，明文凭据永不写入 Git 历史。
-4. **防误提交保护**：根目录 [`.gitignore`](./.gitignore) 已默认屏蔽 `.lynkco_session.json`、`.lynkco_token`、`.lynkco_ql_state.json`、`collected_data/`、`*.har`、`*.apk`、`lynkco-app/local.properties` 等本地运行与构建产物。
+4. **防误提交保护**：根目录 [`.gitignore`](./.gitignore) 已默认屏蔽 `.lynkco_session.json`、`.lynkco_token`、`.lynkco_ql_state.json`、`collected_data/`、`*.har`、`*.apk`、`lynkco-app/local.properties`、`lynkco-npatch-module/` 的 Gradle 构建目录与 `local.properties` 等本地运行与构建产物。
+5. **NPatch 重打包方案边界**：`lynkco-npatch-module` 仅在本地设备上捕获凭据并写入官方 App 外部私有目录（`/sdcard/Android/data/com.lynkco.customer/files/lynkco_session.json`），不向任何第三方服务器上传；模块 APK、重打包产物、Frida 守卫日志与 UI 调试文件均不进入版本库，仓库只保留源码、资产与文档。
 
 ---
 
@@ -468,6 +543,9 @@ Android 单元测试覆盖清单（共 27 项）：
 | 领券返回 `"抱歉，您不符合领取条件呢~"` | 优惠券带有特定车型、能量体等级或新老车主门槛 | 全端自动归类跳过，不影响其余免费券领取；Co 积分券永久拦截跳过 |
 | 自动发表评论后官方任务列表仍显示未完成 | 官方「评论加精」任务需评论被加精才变绿，并非普通发评 | Android 与青龙端均已改为本地记录当日日期去重与展示完成状态，云端默认仅主定时执行一次 |
 | 青龙晚间定时未收到通知 | 设置了 `LYNKCO_NOTIFY_MODE=on_change` 且晚间全部任务均为幂等跳过 | 预期行为；如需每次运行都推送请改为 `always`，更多青龙排错见 [QINGLONG_GUIDE.md §11](./QINGLONG_GUIDE.md#11-常见问题与排错) |
+| NPatch 重打包版启动约 6 秒闪退 / `UniverseSecNo2 [hit]` 后被杀 | Kiwi VM 反篡改检查未被守卫拦下，或 NPatch 版本/去签等级不对 | 确认使用 NPatch 876 构建、`-l 3 --hidelibs`、模块 APK 为最新 v2 守卫，并检查 `kiwi_guard.log` 是否有 `hooked Kiwi kill wrapper`；详见 [NPATCH_GUIDE.md §7](./NPATCH_GUIDE.md#7-常见问题排查) |
+| NPatch 重打包版「社区」页空白 / 启动 ANR | 旧版守卫全局替换 libc exit/abort 破坏 Weex/JSC，或 hook 了 liblog/`android.util.Log` | 换用 v2 守卫（按 LR 限定 attach）并移除日志 Hook，重新构建打包后重启 App；详见 [NPATCH_GUIDE.md](./NPATCH_GUIDE.md) |
+| NPatch 重打包版 `INSTALL_FAILED_USER_RESTRICTED` | MIUI/HyperOS 限制 Shell 安装 | 推送 APK 到 `/sdcard/Download/` 后用系统安装器手动放行，或已安装同签名包后使用 `adb install -r -d`；详见 [NPATCH_GUIDE.md §5](./NPATCH_GUIDE.md#5-安装) |
 
 更多协议级错误码与抓包排错细节，请查阅 [API_DOCUMENTATION.md §9.2](./API_DOCUMENTATION.md#92-常见错误与排错对照表)。
 
