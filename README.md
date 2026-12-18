@@ -267,7 +267,7 @@ flowchart LR
 ```bash
 cd lynkco-npatch-module
 ./gradlew assembleDebug
-# 产物：app/build/outputs/apk/debug/app-debug.apk（复制为 lynkco-npatch-cred-v1.0.0.apk 供 -m 嵌入）
+# 产物：app/build/outputs/apk/debug/app-debug.apk（复制为 lynkco-npatch-cred-v1.1.0.apk 供 -m 嵌入）
 ```
 
 > 模块 APK、重打包产物、Frida 守卫日志与本地 Gradle 构建目录均已由 `.gitignore` 排除，仓库只保留模块源码、资产与文档。
@@ -311,8 +311,9 @@ lynkco-assistant/
 ├── lynkco_login.py                            # 独立 UAA 登录、刷新与青龙变量导出工具
 ├── lynkco_sign.py                             # 轻量级社区原生安全签到 / 日历 / 补签 CLI
 ├── har_extract.py                             # 从 HAR 抓包提取 UAA + GRIC 完整会话工具
-├── lynkco-npatch-module/                      # NPatch / Xposed 凭证提取模块 (com.lynkco.npatch.cred v1.0.0)
-│   ├── README.md                              # 模块说明、Hook 点、构建与使用
+├── lynkco-npatch-module/                      # NPatch / Xposed 凭证提取模块 (com.lynkco.npatch.cred v1.1.0)
+│   ├── README.md                              # 模块说明、Hook 点、请求抓包、构建与使用
+│   ├── CHANGELOG.md                           # 模块更新日志（自动发布说明数据源）
 │   ├── app/build.gradle.kts                   # compileSdk 37 / minSdk 28 / Java 17
 │   ├── app/libs/xposed-api-stub.jar           # 编译期 Xposed API 桩（compileOnly）
 │   ├── app/src/main/
@@ -323,11 +324,14 @@ lynkco-assistant/
 │   │   │       ├── kiwi_guard.js              # Kiwi UniverseSecNo2 自杀拦截脚本 (v2)
 │   │   │       └── libgadget.so               # Frida Gadget 17.9.1 (android arm64)
 │   │   ├── java/com/lynkco/npatch/cred/
-│   │   │   ├── LynkcoCredModule.java          # Xposed Hook 主体与凭证合并落盘
-│   │   │   ├── CredentialProvider.java        # content://...creds 状态/凭证/配置同步
-│   │   │   ├── CredStore.java                 # SharedPreferences 状态与守卫配置存储
-│   │   │   └── MainActivity.java              # 「LynkCo凭证提取」独立界面
-│   │   └── res/drawable/ic_module.xml
+│   │   │   ├── LynkcoCredModule.java          # Xposed Hook 主体、凭证合并与 OkHttp 请求抓包
+│   │   │   ├── CredentialProvider.java        # content://...creds 状态/凭证/配置/抓包同步
+│   │   │   ├── CredStore.java                 # SharedPreferences 状态配置 + captures.jsonl 存储
+│   │   │   ├── MainActivity.java              # 「LynkCo凭证提取」独立界面
+│   │   │   └── CaptureActivity.java           # 「请求抓包」列表 / 详情 / cURL 导出界面
+│   │   └── res/
+│   │       ├── drawable/ic_module.xml
+│   │       └── values/styles.xml              # 品牌主题 AppTheme
 │   └── tools/xposed-stub/src/                 # 旧版 Xposed API 桩源码（编译用）
 └── lynkco-app/                                # 原生 Android 客户端工程 (com.lynkco.assistant v1.3.10)
     ├── build.gradle.kts / settings.gradle.kts / gradle.properties
@@ -385,6 +389,7 @@ lynkco-assistant/
 #### 1. 安装 APK 或从源码构建
 - **直接安装**：前往 [GitHub Releases](https://github.com/STlxx-lin/lynkco-assistant/releases) 下载 `lynkco-assistant-v1.3.10-release.apk`（附 `SHA256SUMS.txt` 校验文件），安装到 Android 8.0+ 设备即可使用；后续新版本可在 App 内默认走国内加速节点自动检测并覆盖升级。
 - **自动发版流水线**：在 [CHANGELOG.md](./CHANGELOG.md) 补充新版本说明并在 [build.gradle.kts](./lynkco-app/app/build.gradle.kts) 中提升 `versionName` / `versionCode` 推送至 `main` 后，[.github/workflows/release-apk.yml](./.github/workflows/release-apk.yml) 会自动运行单测、编译签名 APK 并发布 GitHub Release。
+- **模块自动发版流水线**：在 [lynkco-npatch-module/CHANGELOG.md](./lynkco-npatch-module/CHANGELOG.md) 补充说明并在 [模块 build.gradle.kts](./lynkco-npatch-module/app/build.gradle.kts) 中提升 `versionName` / `versionCode` 推送至 `main` 后，[.github/workflows/release-module-apk.yml](./.github/workflows/release-module-apk.yml) 会自动构建并发布 `module-v<versionName>` Release（APK / `SHA256SUMS.txt` / 中文发布说明）；仅改动模块源码时也会自动构建并上传 Actions 产物。
 - **源码自行编译**（需 JDK 17+ 与 Android SDK）：
 
 ```bash
@@ -482,7 +487,7 @@ python lynkco_collect.py --loop --interval 300   # 每 5 分钟定时循环记�
 
 当不方便在第三方客户端重新登录、或需要直接沿用官方领克 App 会话时，可使用 **[NPATCH_GUIDE.md](./NPATCH_GUIDE.md)** 中的 NPatch 重打包 + 凭证提取方案（仅建议在个人车主自有设备上用于学习研究）：
 
-1. **构建模块**：`cd lynkco-npatch-module && ./gradlew assembleDebug`，把 `app/build/outputs/apk/debug/app-debug.apk` 复制为 `lynkco-npatch-cred-v1.0.0.apk`。
+1. **构建模块**：`cd lynkco-npatch-module && ./gradlew assembleDebug`（或 `assembleRelease`），把生成 APK 复制为 `lynkco-npatch-cred-v1.1.0.apk`；也可直接使用 GitHub Release（`module-v*`）中的自动构建产物。
 2. **重打包官方 APK**：使用 NPatch 876 构建（`jar-v1.1.0-876-release.jar`）按 `-l 3 --hidelibs` 去签重打包，并用 `-m` 内嵌模块（或 `--manager` 本地模式单独安装模块后在 NPatch Manager 启用），详见 [NPATCH_GUIDE.md §4](./NPATCH_GUIDE.md#4-构建步骤)。
 3. **安装并登录**：安装重打包后的 APK，打开官方 App 登录；内置 Frida 守卫会拦下 `UniverseSecNo2` 自杀检查，模块自动将 UAA / GRIC 凭据写入 `/sdcard/Android/data/com.lynkco.customer/files/lynkco_session.json`，桌面应用「LynkCo凭证提取」可查看、复制、清空凭证并配置守卫。
 4. **导出给其它端使用**：

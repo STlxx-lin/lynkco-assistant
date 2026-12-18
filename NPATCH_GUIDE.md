@@ -33,7 +33,7 @@
 | `lynkco-64-v4.3.3.apk` | 原版领克 App 4.3.3（`versionCode=403222140`） |
 | `out/npatch-build/jar-v1.1.0-876-release.jar` | NPatch 876 版打包器 |
 | `out/npatch-build/NPatch-v1.1.0-876-release.apk` | NPatch 876 版 Manager（可选） |
-| `lynkco-npatch-module/lynkco-npatch-cred-v1.0.0.apk` | 凭证提取模块（独立安装包，可单独安装） |
+| `lynkco-npatch-module/lynkco-npatch-cred-v1.1.0.apk` | 凭证提取模块（独立安装包，可单独安装） |
 | `out/npatch-build/patched-433x/lynkco-64-v4.3.3-876-npatched.apk` | 最终可安装包（内嵌模块 + Frida Gadget + Kiwi 守卫） |
 | `out/npatch-build/lynkco-64-v4.3.3-876-npatched-kiwi-guard.apk` | 上述最终包的副本 |
 | `out/npatch-build/extracted/origin.apk` | 4.3.1 原包备份（旧版，仅备用） |
@@ -62,7 +62,7 @@
 ```
 原版 lynkco-64-v4.3.3.apk
   └─ NPatch 876 重打包（-l 3 --hidelibs，对 Kiwi 的签名/文件校验做重定向与隐藏）
-      └─ 内嵌模块 lynkco-npatch-cred-v1.0.0.apk（-m）
+      └─ 内嵌模块 lynkco-npatch-cred-v1.1.0.apk（-m）
           ├─ 旧版 Xposed API 模块 LynkcoCredModule（凭证 Hook + 状态上报）
           ├─ 独立界面 MainActivity（桌面「LynkCo凭证提取」）
           ├─ ContentProvider（content://com.lynkco.npatch.cred.creds）
@@ -123,12 +123,14 @@ Frida Gadget 以 `script` 交互模式在应用进程启动时自动执行 `kiwi
 
 ```bash
 cd lynkco-npatch-module
-./gradlew assembleDebug
-cp app/build/outputs/apk/debug/app-debug.apk lynkco-npatch-cred-v1.0.0.apk
+./gradlew assembleDebug    # 本地调试
+./gradlew assembleRelease  # 发布构建（优先持久化签名，否则回退 debug 签名）
+cp app/build/outputs/apk/release/app-release.apk lynkco-npatch-cred-v1.1.0.apk
 ```
 
 - `app/libs/xposed-api-stub.jar` 仅编译期桩（`compileOnly`），不会打进 APK；运行时使用 NPatch/Vector 的 `de.robv.android.xposed.*`。
-- 修改了 `kiwi_guard.js` 后务必重新 `assembleDebug` 并重新打包。
+- 修改了 `kiwi_guard.js` 后务必重新构建并重新打包。
+- 推送到 `main` 且模块版本变更时，`.github/workflows/release-module-apk.yml` 会自动构建并发布 `module-v<versionName>` GitHub Release（含 APK、`SHA256SUMS.txt` 与中文发布说明）。
 
 ### 4.2 用 NPatch 重打包并嵌入模块
 
@@ -137,7 +139,7 @@ java -Xmx4g -jar out/npatch-build/jar-v1.1.0-876-release.jar \
   -l 3 --hidelibs --outputLog true -f \
   -o out/npatch-build/patched-433x \
   lynkco-64-v4.3.3.apk \
-  -m lynkco-npatch-module/lynkco-npatch-cred-v1.0.0.apk
+  -m lynkco-npatch-module/lynkco-npatch-cred-v1.1.0.apk
 ```
 
 注意：
@@ -159,7 +161,7 @@ java -Xmx4g -jar out/npatch-build/jar-v1.1.0-876-release.jar \
 ```
 
 要求与注意：
-- `--manager` 不能与 `-m` 同时使用；必须**单独安装最新的模块 APK**（`lynkco-npatch-cred-v1.0.0.apk`）并在 NPatch Manager 中启用「LynkCo凭证提取」、作用域勾选 `com.lynkco.customer`。
+- `--manager` 不能与 `-m` 同时使用；必须**单独安装最新的模块 APK**（`lynkco-npatch-cred-v1.1.0.apk`）并在 NPatch Manager 中启用「LynkCo凭证提取」、作用域勾选 `com.lynkco.customer`。
 - 仍要带 `-l 3 --hidelibs`（不要用默认 1/2 级去签）；之前本地模式闪退的原因之一是用了 2 级去签 + 旧版模块重型日志 Hook（ANR）+ `:channel` 未加载守卫，这些已修复。
 - 模块必须是最新版（去掉重型日志 Hook、守卫覆盖所有子进程）。
 - 产物：`out/npatch-build/patched-mgr/lynkco-64-v4.3.3-876-npatched.apk`（副本 `out/npatch-build/lynkco-64-v4.3.3-876-manager-mode.apk`）。
@@ -189,7 +191,7 @@ adb shell am start -a android.intent.action.VIEW -d file:///sdcard/Download/lynk
 可选：单独安装模块 APK 以获得独立界面应用「LynkCo凭证提取」（桌面图标）：
 
 ```bash
-adb install -r -d lynkco-npatch-module/lynkco-npatch-cred-v1.0.0.apk
+adb install -r -d lynkco-npatch-module/lynkco-npatch-cred-v1.1.0.apk
 ```
 
 > 最终 patched APK 已内嵌模块，无需在 NPatch Manager 里再手动启用；独立安装模块 APK 只是为了界面查看。

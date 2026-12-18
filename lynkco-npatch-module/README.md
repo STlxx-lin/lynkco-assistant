@@ -59,16 +59,27 @@ adb pull /sdcard/Android/data/com.lynkco.customer/files/lynkco_session.json
 
 ```bash
 cd lynkco-npatch-module
-./gradlew assembleDebug
+./gradlew assembleDebug    # 本地调试
+./gradlew assembleRelease  # 发布构建（优先使用持久化签名，否则回退 debug 签名）
 ```
 
-产物：`app/build/outputs/apk/debug/app-debug.apk`（复制为 `lynkco-npatch-cred-v1.0.0.apk`）。
+产物：`app/build/outputs/apk/debug/app-debug.apk` / `app/build/outputs/apk/release/app-release.apk`（复制为 `lynkco-npatch-cred-v1.1.0.apk`）。
 
 `app/libs/xposed-api-stub.jar` 只是编译期桩（compileOnly），不会打进 APK；运行时使用 NPatch/Vector 提供的 `de.robv.android.xposed.*` 实现。
 
+## 自动构建与发布
+
+`.github/workflows/release-module-apk.yml`（GitHub Actions）在以下场景自动运行：
+
+- 推送到 `main` 且改动涉及 `lynkco-npatch-module/**` 或该工作流 / 发布说明脚本：自动构建 Release APK 并上传 Actions 产物（`lynkco-npatch-cred-module-v<version>-run<N>`）；
+- 修改 `lynkco-npatch-module/app/build.gradle.kts` 中的 `versionName` 并推送：自动创建 `module-v<versionName>` Tag 与 GitHub Release，发布 `lynkco-npatch-cred-v<versionName>.apk`、`SHA256SUMS.txt`，并由 `.github/scripts/generate_module_release_notes.py` 从 `lynkco-npatch-module/CHANGELOG.md` 生成中文发布说明；
+- 手动 `workflow_dispatch`：可勾选 `force_release` 强制重新构建并覆盖已有 Tag / Release。
+
+签名优先使用与主 APP 共用的仓库 Secrets（`ANDROID_KEYSTORE_BASE64` / `ANDROID_KEYSTORE_PASSWORD` / `ANDROID_KEY_ALIAS` / `ANDROID_KEY_PASSWORD`）；未配置时回退为临时 debug 签名（仅供测试，跨版本无法覆盖安装）。
+
 ## 使用
 
-安装 `lynkco-npatch-cred-v1.0.0.apk` 后桌面会出现独立应用「LynkCo凭证提取」，打开后包含：
+安装 `lynkco-npatch-cred-v1.1.0.apk` 后桌面会出现独立应用「LynkCo凭证提取」，打开后包含：
 
 - 模块状态卡片（是否已在目标进程加载、进程 / 最近心跳 / Hook、最近写入）
 - 捕获开关（可随时启用/停用，模块 2 秒内生效）
@@ -101,7 +112,7 @@ cd lynkco-npatch-module
 
 步骤：
 
-1. 安装 `lynkco-npatch-cred-v1.0.0.apk`。
+1. 安装 `lynkco-npatch-cred-v1.1.0.apk`。
 2. 在 NPatch Manager 中启用模块「LynkCo凭证提取」，作用域勾选领克 App（`com.lynkco.customer`）。
 3. 打开领克 App，触发登录或任意需要登录的页面后，回到「LynkCo凭证提取」界面点刷新查看，或读取上面的 JSON 文件。
    - 若已登录，模块会在 App 读取持久化 token（`UserToken` / `SWUserSessionComponent`）或发出任意带 `token` / `authorization` 请求时自动捕获。
@@ -110,7 +121,7 @@ cd lynkco-npatch-module
 
 ```bash
 java -jar jar-v1.1.0-876-release.jar --embed -l 3 --hidelibs \
-  -m lynkco-npatch-cred-v1.0.0.apk -o out extracted/origin.apk
+  -m lynkco-npatch-cred-v1.1.0.apk -o out extracted/origin.apk
 ```
 
 ## Kiwi UniverseSecNo2 启动自杀拦截处理

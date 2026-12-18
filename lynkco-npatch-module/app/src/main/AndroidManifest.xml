@@ -47,7 +47,7 @@
             android:value="lynkco-tools" />
         <meta-data
             android:name="xposedversion"
-            android:value="1.0.0" />
+            android:value="1.1.0" />
         <meta-data
             android:name="xposedscope"
             android:value="com.lynkco.customer" />
