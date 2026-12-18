@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/STlxx-lin/lynkco-assistant/releases"><img src="https://img.shields.io/badge/Release-v1.3.9-orange?logo=github" alt="Release v1.3.9" /></a>
+  <a href="https://github.com/STlxx-lin/lynkco-assistant/releases"><img src="https://img.shields.io/badge/Release-v1.3.10-orange?logo=github" alt="Release v1.3.10" /></a>
   <img src="https://img.shields.io/badge/Android-Jetpack%20Compose%20%2B%20M3-3DDC84?logo=android&logoColor=white" alt="Android Jetpack Compose" />
   <img src="https://img.shields.io/badge/Kotlin-2.x%20%7C%20API%2026%2B-7F52FF?logo=kotlin&logoColor=white" alt="Kotlin" />
   <img src="https://img.shields.io/badge/Python-3.8%2B%20Zero--Dep-3776AB?logo=python&logoColor=white" alt="Python 3.8+ Zero-Dep" />
@@ -33,7 +33,7 @@
 - [2. 系统架构](#2-系统架构)
 - [3. 四端核心能力对比矩阵](#3-四端核心能力对比矩阵)
 - [4. 核心组件全览](#4-核心组件全览)
-  - [4.1 原生 Android 客户端 (`lynkco-app` v1.3.9)](#41-原生-android-客户端-lynkco-app-v139)
+  - [4.1 原生 Android 客户端 (`lynkco-app` v1.3.10)](#41-原生-android-客户端-lynkco-app-v1310)
   - [4.2 GitHub Actions 云端无人值守模板 (`github_template`)](#42-github-actions-云端无人值守模板-github_template)
   - [4.3 青龙面板脚本与 Python 命令行套件（5 个脚本）](#43-青龙面板脚本与-python-命令行套件5-个脚本)
   - [4.4 配套说明与全量协议文档](#44-配套说明与全量协议文档)
@@ -81,7 +81,7 @@
 ```mermaid
 flowchart LR
     subgraph Clients["客户端与执行端（共用标准 Session JSON）"]
-        APP["Android 客户端 (v1.3.9)<br/>lynkco-app · Compose + M3 + WorkManager"]
+        APP["Android 客户端 (v1.3.10)<br/>lynkco-app · Compose + M3 + WorkManager"]
         GHA["GitHub Actions 云端模板<br/>runner.py + daily_checkin.yml"]
         QL["青龙面板多账号脚本<br/>lynkco_ql.py（零强制依赖）"]
         CLI["Python 命令行套件<br/>lynkco_collect / login / sign / har_extract"]
@@ -124,7 +124,7 @@ flowchart LR
 
 | 功能模块 | Android 客户端 (`lynkco-app`) | GitHub Actions 云端模板 | 青龙面板 (`lynkco_ql.py`) | Python CLI (`lynkco_collect.py` 等) |
 | --- | :---: | :---: | :---: | :---: |
-| 手机号短信 / 密码登录（极验 v4） | ✅（三模式含手动导入） | 使用加密同步 Session | 使用环境变量 / 导出的 Session | ✅（交互式 + `lynkco_login.py`） |
+| 手机号短信 / 密码登录（极验 v4） | ✅（四模式：密码 / 短信 / Token / 导入 JSON） | 使用加密同步 Session | 使用环境变量 / 导出的 Session | ✅（交互式 + `lynkco_login.py`） |
 | 无线 ADB 同步 / HAR 抓包提取 | 导出标准 Session JSON | — | 支持直接粘贴导出结果 | ✅（`--adb-sync` / `har_extract.py`） |
 | **多账号批量隔离执行** | 单账号 | 单仓库单账号 | ✅（`LYNKCO_ACCOUNTS` 多格式） | 支持 `--session` 指定多文件 |
 | UAA Token 自动续期 & 会话保活 | ✅（Keystore 加密存储） | ✅（PyNaCl 回写 Secret） | ✅（本地状态文件 + 可选 OpenAPI 回写） | ✅（自动刷新并回写会话文件） |
@@ -145,7 +145,7 @@ flowchart LR
 
 ## 4. 核心组件全览
 
-### 4.1 原生 Android 客户端 (`lynkco-app` v1.3.9)
+### 4.1 原生 Android 客户端 (`lynkco-app` v1.3.10)
 
 独立 Android 工程（包名 `com.lynkco.assistant`，支持 Android 8.0+ / `minSdk 26`，`compileSdk 37`，Kotlin 2.x + Jetpack Compose + Material 3 + WorkManager + OkHttp + BouncyCastle）：
 
@@ -155,10 +155,12 @@ flowchart LR
 - 封装统一自定义组件库：`GallerySurface`、`GalleryButton`、`GalleryIconButton`、`GalleryTextField`、`GallerySwitch`、`GalleryPill`、`GalleryHairline`、`GallerySectionHeader`、`GalleryInlineAlert`、`GalleryBottomSheet`、`GalleryToastHost`、`UserAvatar`。
 
 #### 2. 登录与极验风控 (`ui/LoginScreen.kt` · `ui/GeetestWebViewDialog.kt`)
-- 支持 **3 种登录模式**：
+- 支持 **4 种登录模式**：
   1. **短信验证码登录（推荐）**：内置极验 v4 原生 WebView 滑块 → 服务端二次校验并发送短信 → 60 秒倒计时 → 完成登录并自动绑定设备。
   2. **账号密码登录**：内置领克 `AesCrypto` 密码加密；若新设备触发 `untrusted.device` 设备风控，自动引导转入短信登录绑定。
   3. **手动导入 Token**：支持直接粘贴已有 `uaa_token` 与 `uaa_refresh_token` 快速接入会话。
+  4. **导入 JSON**：支持粘贴或选择 App / Python 导出的 Session JSON 文件（`.lynkco_session.json`、青龙账号 JSON 等），兼容 `snake_case` / `camelCase` 字段与 JSON 数组首项；自动校验并刷新 UAA 会话后接入。
+- **登录态失效自愈**：统一识别 HTTP 401 与 `user-login-invalid-expired` / `user-refresh-invalid-expired` / `user-crowded-out` 等业务码，自动清除本地失效凭据并退回登录页；后台定时任务同样会清除凭据并推送失效通知。
 - 同一极验 WebView 组件统一复用于「发送短信」「密码登录」「领地伙伴打卡二次风控验证」三大场景。
 
 #### 3. 主看板四大页签 (`ui/DashboardScreen.kt` · `ui/MainViewModel.kt`)
@@ -242,7 +244,7 @@ flowchart LR
 | **[PYTHON_GUIDE.md](./PYTHON_GUIDE.md)** | **Python 脚本套件完整手册**：5 个脚本能力矩阵、零依赖兜底架构、`.lynkco_session.json` 跨端互通规范、各脚本全量参数与实战示例、19 列 CSV 输出字典与一键离线自检。 |
 | **[NPATCH_GUIDE.md](./NPATCH_GUIDE.md)** | **NPatch 重打包与凭证提取指南**：官方 App 4.3.3 Kiwi VM 加固分析、NPatch 360 误判修复、`UniverseSecNo2` 自杀拦截原理、模块构建、重打包命令、安装验证、常见排障与回滚步骤。 |
 | **[API_DOCUMENTATION.md](./API_DOCUMENTATION.md)** | **双网关逆向与全量接口手册（9 大章节）**：UAA H5/原生 + KeyVault、GRIC TSP v2.1 签名与加密校验向量、登录风控与会话生命周期、资产/签到/任务/分享/评论/领地伙伴打卡/领券中心/实时车况已验证接口及 APK 扩展接口索引。 |
-| **[CHANGELOG.md](./CHANGELOG.md)** | **版本更新日志**：按语义化版本记录 `v1.3.0` 至 `v1.3.9` 的详细中文更新说明，并由 CI 自动同步至 GitHub Releases。 |
+| **[CHANGELOG.md](./CHANGELOG.md)** | **版本更新日志**：按语义化版本记录 `v1.3.0` 至 `v1.3.10` 的详细中文更新说明，并由 CI 自动同步至 GitHub Releases。 |
 
 ---
 
@@ -274,7 +276,7 @@ cd lynkco-npatch-module
 
 ## 5. 关键工程打磨与特性亮点
 
-从早期脚本原型迭代至 **v1.3.9**，项目重点打磨并验证了以下关键工程细节：
+从早期脚本原型迭代至 **v1.3.10**，项目重点打磨并验证了以下关键工程细节：
 
 1. **双渠道 AliCloud 网关签名与 OkHttp `Content-Type` 精确匹配**：完整分离 H5 Key (`204644386`) 与原生 Key (`203760416` + `SWGeelyCode` + `Content-MD5` + RFC 1123 `Date`)，修复字节流 `Content-Type` 隐式追加 charset 导致的验签失败与 `HTTP 403 Unauthorized Consumer`。
 2. **KeyVault 动态防重放签名与 `40002` 轮转自愈**：还原 `libkeyvault.so` `SIGN_IN` 场景签名算法（`SHA-256` 绑定 `ts|nonce|sceneParams|SIGN_IN|secret`），在 Android、GitHub Actions、青龙面板与 Python CLI 四端统一实现 `code == "40002"` 自动刷新动态密钥重试及旧版降级兜底。
@@ -327,7 +329,7 @@ lynkco-assistant/
 │   │   │   └── MainActivity.java              # 「LynkCo凭证提取」独立界面
 │   │   └── res/drawable/ic_module.xml
 │   └── tools/xposed-stub/src/                 # 旧版 Xposed API 桩源码（编译用）
-└── lynkco-app/                                # 原生 Android 客户端工程 (com.lynkco.assistant v1.3.9)
+└── lynkco-app/                                # 原生 Android 客户端工程 (com.lynkco.assistant v1.3.10)
     ├── build.gradle.kts / settings.gradle.kts / gradle.properties
     ├── gradlew / gradlew.bat / gradle/wrapper/
     └── app/
@@ -355,7 +357,7 @@ lynkco-assistant/
             │       │   └── AppUpdateClient.kt #   Releases 检测、国内多节点加速下载与 SHA-256 校验
             │       ├── ui/
             │       │   ├── MainViewModel.kt   #   单向状态流与全场景业务编排
-            │       │   ├── LoginScreen.kt     #   短信 / 密码 / Token 导入三模式登录页
+            │       │   ├── LoginScreen.kt     #   短信 / 密码 / Token / JSON 四模式登录页
             │       │   ├── GeetestWebViewDialog.kt # 极验 Geetest v4 原生 WebView 对话框
             │       │   ├── AppUpdateSheet.kt  #   应用内自动更新日志排版、进度与安装弹窗
             │       │   ├── DashboardScreen.kt #   今日 / 车况 / 权益 / 记录四大主页签
@@ -381,7 +383,7 @@ lynkco-assistant/
 ### 7.1 使用 Android 客户端（推荐）
 
 #### 1. 安装 APK 或从源码构建
-- **直接安装**：前往 [GitHub Releases](https://github.com/STlxx-lin/lynkco-assistant/releases) 下载 `lynkco-assistant-v1.3.9-release.apk`（附 `SHA256SUMS.txt` 校验文件），安装到 Android 8.0+ 设备即可使用；后续新版本可在 App 内默认走国内加速节点自动检测并覆盖升级。
+- **直接安装**：前往 [GitHub Releases](https://github.com/STlxx-lin/lynkco-assistant/releases) 下载 `lynkco-assistant-v1.3.10-release.apk`（附 `SHA256SUMS.txt` 校验文件），安装到 Android 8.0+ 设备即可使用；后续新版本可在 App 内默认走国内加速节点自动检测并覆盖升级。
 - **自动发版流水线**：在 [CHANGELOG.md](./CHANGELOG.md) 补充新版本说明并在 [build.gradle.kts](./lynkco-app/app/build.gradle.kts) 中提升 `versionName` / `versionCode` 推送至 `main` 后，[.github/workflows/release-apk.yml](./.github/workflows/release-apk.yml) 会自动运行单测、编译签名 APK 并发布 GitHub Release。
 - **源码自行编译**（需 JDK 17+ 与 Android SDK）：
 
@@ -394,7 +396,7 @@ cd lynkco-app
 ```
 
 #### 2. 登录领克账号
-打开 **领克签到助手**，选择 **短信验证码登录**（推荐）、**账号密码登录** 或 **手动导入 Token** 完成登录；登录后自动同步个人积分、能量体、任务、月度签到状态与实时车况。
+打开 **领克签到助手**，选择 **短信验证码登录**（推荐）、**账号密码登录**、**手动导入 Token** 或 **导入 JSON**（支持粘贴或选择 App / Python 导出的 Session JSON 文件）完成登录；登录后自动同步个人积分、能量体、任务、月度签到状态与实时车况。
 
 #### 3. 3 步开启 GitHub 云端每天自动签到（免手机后台保活）
 1. 在 GitHub 新建一个**私有仓库**（例如 `my-lynkco-checkin`）。
@@ -537,7 +539,7 @@ Android 单元测试覆盖清单（共 27 项）：
 
 | 常见现象 | 原因说明 | 处理方式 |
 | --- | --- | --- |
-| `code: "user-crowded-out"` / `"user-login-invalid-expired"` | 同一账号在官方领克 App 或其他设备重新登录，旧端会话被服务端顶掉 | 在领克签到助手重新登录：GitHub 端点击「同步登录信息到 GitHub」；青龙端更新 `LYNKCO_ACCOUNTS`（脚本检测到变量变更会自动覆盖旧缓存） |
+| `code: "user-crowded-out"` / `"user-login-invalid-expired"` | 同一账号在官方领克 App 或其他设备重新登录，旧端会话被服务端顶掉 | Android 端自动清除失效凭据并退回登录页，可重新登录或使用「导入 JSON」快速接入；GitHub 端点击「同步登录信息到 GitHub」；青龙端更新 `LYNKCO_ACCOUNTS`（脚本检测到变量变更会自动覆盖旧缓存） |
 | `code: "untrusted.device"` | 密码登录在新生成 `deviceId` 上触发设备风控 | 按提示改用短信验证码登录一次完成设备绑定 |
 | `code: "40002"`（安全签到时） | `SIGN_IN` 动态密钥已轮转 | 全端脚本与客户端均已内置自动重新拉取 `/app/signature/secret` 并重试机制 |
 | `code: "need.validate.check"`（领地伙伴打卡） | 门店打卡触发极验风控滑块 | Android 端自动拉起极验滑块二验；GitHub Actions 与青龙面板无头环境自动温和跳过不报错 |

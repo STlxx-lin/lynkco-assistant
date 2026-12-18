@@ -79,6 +79,7 @@ class MainActivity : ComponentActivity() {
                         onRequestGeetestPwdLogin = vm::startGeetestForPasswordLogin,
                         onLoginSms = vm::loginWithSms,
                         onImportTokens = vm::importManualTokens,
+                        onImportSessionJson = vm::importSessionJson,
                         onGeetestSuccess = vm::onGeetestSuccess,
                         onGeetestError = vm::onGeetestError,
                         onDismissGeetest = vm::dismissGeetest,

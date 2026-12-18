@@ -17,6 +17,7 @@ import com.lynkco.assistant.network.ApiException
 import com.lynkco.assistant.network.AppUpdateClient
 import com.lynkco.assistant.network.GitHubSecretsClient
 import com.lynkco.assistant.network.LynkCoApiClient
+import com.lynkco.assistant.network.UaaSessionExpiredException
 import com.lynkco.assistant.util.ApkInstaller
 import com.lynkco.assistant.util.Notifier
 import com.lynkco.assistant.worker.AutoSignWorker
@@ -35,6 +36,7 @@ enum class LoginMode {
     PASSWORD,
     SMS,
     TOKEN,
+    JSON,
 }
 
 enum class GeetestPurpose {
@@ -259,6 +261,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                             )
                         }
                     } catch (t: Throwable) {
+                        if (handleUaaSessionExpired(t)) return@launch
                         val latestSess = store.load()
                         _ui.update {
                             it.copy(
@@ -331,7 +334,55 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 refreshDashboardAndAutoSign()
                 maybeAutoSyncGitHubAfterLogin()
             } catch (t: Throwable) {
-                _ui.update { it.copy(isLoading = false, errorMessage = t.message ?: "Token 校验失败") }
+                if (t is UaaSessionExpiredException) {
+                    store.clearAuthTokens()
+                    val cleared = store.load()
+                    _ui.update {
+                        it.copy(
+                            isLoading = false,
+                            session = cleared,
+                            signLogs = cleared.signLogs,
+                            errorMessage = t.message ?: "Token 校验失败",
+                        )
+                    }
+                } else {
+                    _ui.update { it.copy(isLoading = false, errorMessage = t.message ?: "Token 校验失败") }
+                }
+            }
+        }
+    }
+
+    fun importSessionJson(rawJson: String) {
+        viewModelScope.launch {
+            _ui.update { it.copy(isLoading = true, errorMessage = null) }
+            try {
+                val sess = api.importSessionJson(rawJson)
+                AutoSignWorker.schedule(getApplication(), sess.autoSignEnabled, sess.autoSignHour, sess.autoSignMinute)
+                _ui.update {
+                    it.copy(
+                        isLoggedIn = true,
+                        isLoading = false,
+                        session = sess,
+                        statusBanner = "JSON 导入登录成功，正在同步个人、签到与车况数据...",
+                    )
+                }
+                refreshDashboardAndAutoSign()
+                maybeAutoSyncGitHubAfterLogin()
+            } catch (t: Throwable) {
+                if (t is UaaSessionExpiredException) {
+                    store.clearAuthTokens()
+                    val cleared = store.load()
+                    _ui.update {
+                        it.copy(
+                            isLoading = false,
+                            session = cleared,
+                            signLogs = cleared.signLogs,
+                            errorMessage = t.message ?: "JSON 导入失败",
+                        )
+                    }
+                } else {
+                    _ui.update { it.copy(isLoading = false, errorMessage = t.message ?: "JSON 导入失败") }
+                }
             }
         }
     }
@@ -363,6 +414,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     )
                 }
             } catch (t: Throwable) {
+                if (handleUaaSessionExpired(t)) return@launch
                 val latestSess = store.load()
                 _ui.update {
                     it.copy(
@@ -393,6 +445,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     )
                 }
             } catch (t: Throwable) {
+                if (handleUaaSessionExpired(t)) return@launch
                 val latestSess = store.load()
                 _ui.update {
                     it.copy(
@@ -422,6 +475,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     )
                 }
             } catch (t: Throwable) {
+                if (handleUaaSessionExpired(t)) return@launch
                 _ui.update { it.copy(isSigning = false, errorMessage = t.message ?: "补签失败") }
             }
         }
@@ -469,6 +523,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     )
                 }
             } catch (t: Throwable) {
+                if (handleUaaSessionExpired(t)) return@launch
                 val latestSess = store.load()
                 _ui.update {
                     it.copy(
@@ -498,6 +553,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     )
                 }
             } catch (t: Throwable) {
+                if (handleUaaSessionExpired(t)) return@launch
                 val latestSess = store.load()
                 _ui.update {
                     it.copy(
@@ -543,6 +599,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     )
                 }
             } catch (t: Throwable) {
+                if (handleUaaSessionExpired(t)) return@launch
                 val latestSess = store.load()
                 _ui.update {
                     it.copy(
@@ -570,6 +627,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     )
                 }
             } catch (t: Throwable) {
+                if (handleUaaSessionExpired(t)) return@launch
                 _ui.update {
                     it.copy(
                         isCouponRunning = false,
@@ -600,6 +658,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     )
                 }
             } catch (t: Throwable) {
+                if (handleUaaSessionExpired(t)) return@launch
                 val latestSess = store.load()
                 _ui.update {
                     it.copy(
@@ -1032,6 +1091,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun onHostActivityResumed() {
+        // 后台任务检测到 UAA 失效时会清除本地凭据，回到前台时同步退到登录界面
+        if (_ui.value.isLoggedIn && store.load().uaaToken.isBlank()) {
+            resetToLogin("UAA 登录配置已失效，请重新登录")
+        }
         if (!_ui.value.awaitingInstallPermission) return
         val path = _ui.value.downloadedApkPath ?: return
         val file = File(path)
@@ -1098,7 +1161,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         )
     }
 
-    fun logout() {
+    private fun handleUaaSessionExpired(t: Throwable): Boolean {
+        if (t !is UaaSessionExpiredException) return false
+        resetToLogin(t.message ?: "UAA 登录配置已失效，请重新登录")
+        return true
+    }
+
+    private fun resetToLogin(message: String?) {
         store.clearAuthTokens()
         AutoSignWorker.schedule(getApplication(), false, 8, 30)
         val cleared = store.load()
@@ -1110,8 +1179,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 availableUpdate = it.availableUpdate,
                 latestReleaseChecked = it.latestReleaseChecked,
                 downloadedApkPath = it.downloadedApkPath,
+                errorMessage = message,
             )
         }
+    }
+
+    fun logout() {
+        resetToLogin(null)
     }
 
     companion object {

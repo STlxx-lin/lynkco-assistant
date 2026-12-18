@@ -40,7 +40,13 @@ import java.time.format.DateTimeFormatter
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 
-class ApiException(message: String, val httpCode: Int = 0, val apiCode: String = "") : Exception(message)
+open class ApiException(message: String, val httpCode: Int = 0, val apiCode: String = "") : Exception(message)
+
+class UaaSessionExpiredException(
+    message: String = "UAA 登录配置已失效，请重新登录",
+    httpCode: Int = 401,
+    apiCode: String = "UAA_SESSION_EXPIRED",
+) : ApiException(message, httpCode, apiCode)
 
 class LynkCoApiClient(
     private val sessionStore: SessionStore,
@@ -56,6 +62,24 @@ class LynkCoApiClient(
 
     private fun nowStr(): String = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss"))
 
+    private fun isUaaAuthInvalid(httpCode: Int, res: JSONObject): Boolean {
+        if (httpCode == 401) return true
+        val code = res.optString("code").trim().lowercase()
+        if (code in setOf(
+                "user-login-invalid-expired",
+                "user-refresh-invalid-expired",
+                "user-login-invalid",
+                "user-not-login",
+                "user-crowded-out",
+                "invalid_token",
+            )
+        ) {
+            return true
+        }
+        val msg = res.optString("message").trim().lowercase()
+        return msg.contains("invalid-expired") || msg.contains("crowded-out") || msg.contains("user-not-login")
+    }
+
     // ==================== Raw HTTP Helpers ====================
 
     private suspend fun uaaRequest(
@@ -65,6 +89,7 @@ class LynkCoApiClient(
         bodyJson: String? = null,
         extraHeaders: Map<String, String> = emptyMap(),
         includeToken: Boolean = true,
+        detectAuthExpired: Boolean = true,
     ): Pair<Int, JSONObject> = withContext(Dispatchers.IO) {
         val session = sessionStore.load()
         val signed = LynkCoCrypto.buildUaaSignature(method, path)
@@ -94,7 +119,7 @@ class LynkCoApiClient(
             reqBuilder.method(method.uppercase(), payloadBytes.toRequestBody(jsonMedia))
         }
 
-        http.newCall(reqBuilder.build()).execute().use { resp ->
+        val result = http.newCall(reqBuilder.build()).execute().use { resp ->
             val raw = resp.body?.string().orEmpty()
             val obj = runCatching { JSONObject(raw) }.getOrElse {
                 val caErr = resp.header("X-Ca-Error-Message").orEmpty()
@@ -102,6 +127,13 @@ class LynkCoApiClient(
             }
             resp.code to obj
         }
+        if (detectAuthExpired && includeToken && session.uaaToken.isNotBlank() &&
+            isUaaAuthInvalid(result.first, result.second)
+        ) {
+            sessionStore.clearAuthTokens()
+            throw UaaSessionExpiredException()
+        }
+        result
     }
 
     private suspend fun nativeUaaRequest(
@@ -155,7 +187,7 @@ class LynkCoApiClient(
             reqBuilder.method(method.uppercase(), (payloadBytes ?: ByteArray(0)).toRequestBody(nativeJsonMedia))
         }
 
-        http.newCall(reqBuilder.build()).execute().use { resp ->
+        val result = http.newCall(reqBuilder.build()).execute().use { resp ->
             val raw = resp.body?.string().orEmpty()
             val obj = runCatching { JSONObject(raw) }.getOrElse {
                 val caErr = resp.header("X-Ca-Error-Message").orEmpty()
@@ -163,6 +195,11 @@ class LynkCoApiClient(
             }
             resp.code to obj
         }
+        if (includeToken && token.isNotBlank() && isUaaAuthInvalid(result.first, result.second)) {
+            sessionStore.clearAuthTokens()
+            throw UaaSessionExpiredException()
+        }
+        result
     }
 
     private suspend fun fetchDynamicSceneSecret(sceneCode: String): Pair<String, String> {
@@ -459,6 +496,82 @@ class LynkCoApiClient(
         return finalSession
     }
 
+    suspend fun importSessionJson(rawJson: String): LynkCoSession {
+        val normalized = rawJson.trim().trimStart('\uFEFF')
+        if (normalized.isBlank()) {
+            throw ApiException("请粘贴或选择 Session JSON", 400, "INVALID_SESSION_JSON")
+        }
+        val obj = runCatching {
+            if (normalized.startsWith("[")) {
+                val arr = JSONArray(normalized)
+                if (arr.length() == 0) throw IllegalArgumentException("JSON 数组为空")
+                arr.getJSONObject(0)
+            } else {
+                JSONObject(normalized)
+            }
+        }.getOrElse { err ->
+            throw ApiException("JSON 格式错误：${err.message ?: "无法解析"}", 400, "INVALID_SESSION_JSON")
+        }
+
+        fun pick(vararg keys: String): String {
+            for (k in keys) {
+                if (obj.has(k) && !obj.isNull(k)) {
+                    val value = obj.opt(k)?.toString()?.trim().orEmpty()
+                    if (value.isNotBlank()) return value
+                }
+            }
+            return ""
+        }
+
+        fun pickLong(vararg keys: String): Long {
+            for (k in keys) {
+                if (obj.has(k) && !obj.isNull(k)) {
+                    val value = obj.opt(k)
+                    val parsed = (value as? Number)?.toLong() ?: value?.toString()?.trim()?.toLongOrNull()
+                    if (parsed != null) return parsed
+                }
+            }
+            return 0L
+        }
+
+        val token = pick("uaa_token", "uaaToken", "token", "accessToken")
+        val refresh = pick("uaa_refresh_token", "uaaRefreshToken", "refresh_token", "refreshToken", "refresh")
+        if (token.isBlank() && refresh.isBlank()) {
+            throw ApiException("JSON 中缺少 uaa_token 或 uaa_refresh_token 字段", 400, "INVALID_SESSION_JSON")
+        }
+
+        val current = sessionStore.load()
+        val deviceId = pick("uaa_device_id", "uaaDeviceId", "device_id", "deviceId")
+        val gricDeviceId = pick("gric_device_id", "gricDeviceId")
+        val importedAccountId = pick("account_id", "accountId")
+        val updated = current.copy(
+            uaaToken = token,
+            uaaRefreshToken = refresh,
+            uaaExpireAt = pickLong("uaa_expire_at", "uaaExpireAt", "expireAt"),
+            uaaRefreshExpireAt = pickLong("uaa_refresh_expire_at", "uaaRefreshExpireAt", "refreshExpireAt"),
+            uaaDeviceId = deviceId.ifBlank { current.uaaDeviceId },
+            accountId = importedAccountId,
+            gricAccessToken = pick("gric_access_token", "gricAccessToken"),
+            gricRefreshToken = pick("gric_refresh_token", "gricRefreshToken"),
+            gricExpireAt = pickLong("gric_expire_at", "gricExpireAt"),
+            gricDeviceId = gricDeviceId.ifBlank { current.gricDeviceId },
+            gricUserId = pick("gric_user_id", "gricUserId"),
+        )
+        sessionStore.save(updated)
+
+        if (token.isBlank()) {
+            if (!refreshUaaToken()) {
+                sessionStore.clearAuthTokens()
+                throw UaaSessionExpiredException("JSON 中的 refresh token 无效或已过期，请重新导入", 401, "REFRESH_FAILED")
+            }
+        }
+        val probe = ensureValidUaaSession()
+        val accId = probe.optJSONObject("data")?.optString("id").orEmpty()
+        val finalSession = sessionStore.load().copy(accountId = accId.ifBlank { importedAccountId })
+        sessionStore.save(finalSession)
+        return finalSession
+    }
+
     suspend fun refreshUaaToken(): Boolean {
         val session = sessionStore.load()
         if (session.uaaRefreshToken.isBlank()) return false
@@ -488,22 +601,48 @@ class LynkCoApiClient(
     suspend fun ensureValidUaaSession(): JSONObject {
         val session = sessionStore.load()
         if (session.uaaToken.isBlank()) {
-            throw ApiException("未登录，请先完成登录或导入 Token", 401, "NO_TOKEN")
+            throw UaaSessionExpiredException("UAA 登录配置已失效，请重新登录", 401, "NO_TOKEN")
         }
         if (session.uaaExpireAt > 0L && System.currentTimeMillis() >= session.uaaExpireAt - 180_000L) {
             refreshUaaToken()
         }
-        val (code, probe) = uaaRequest(HOST_APP_SERVICES, "GET", "/auth/user/info")
+        val (code, probe) = uaaRequest(
+            HOST_APP_SERVICES,
+            "GET",
+            "/auth/user/info",
+            detectAuthExpired = false,
+        )
         if (code == 200 && probe.optString("code") == "success") {
             return probe
         }
+        var lastCode = code
+        var lastProbe = probe
         if (refreshUaaToken()) {
-            val (code2, probe2) = uaaRequest(HOST_APP_SERVICES, "GET", "/auth/user/info")
+            val (code2, probe2) = uaaRequest(
+                HOST_APP_SERVICES,
+                "GET",
+                "/auth/user/info",
+                detectAuthExpired = false,
+            )
             if (code2 == 200 && probe2.optString("code") == "success") {
                 return probe2
             }
+            lastCode = code2
+            lastProbe = probe2
         }
-        throw ApiException("UAA 会话已过期且自动刷新失败，请重新登录", code, probe.optString("code"))
+        if (isUaaAuthInvalid(code, probe) || isUaaAuthInvalid(lastCode, lastProbe)) {
+            sessionStore.clearAuthTokens()
+            throw UaaSessionExpiredException(
+                message = "UAA 登录配置已失效，请重新登录",
+                httpCode = lastCode,
+                apiCode = lastProbe.optString("code").ifBlank { "UAA_SESSION_EXPIRED" },
+            )
+        }
+        throw ApiException(
+            "UAA 会话校验失败（HTTP $lastCode / ${lastProbe.optString("code")}），请稍后重试",
+            lastCode,
+            lastProbe.optString("code"),
+        )
     }
 
     private suspend fun exchangeGricToken(): Boolean {

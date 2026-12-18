@@ -1,5 +1,7 @@
 package com.lynkco.assistant.ui
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -37,6 +39,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -66,6 +69,7 @@ fun LoginScreen(
     onRequestGeetestPwdLogin: () -> Unit,
     onLoginSms: () -> Unit,
     onImportTokens: (String, String) -> Unit,
+    onImportSessionJson: (String) -> Unit,
     onGeetestSuccess: (GeetestResult) -> Unit,
     onGeetestError: (String) -> Unit,
     onDismissGeetest: () -> Unit,
@@ -75,11 +79,32 @@ fun LoginScreen(
     var passwordVisible by remember { mutableStateOf(false) }
     var uaaTokenInput by remember { mutableStateOf("") }
     var uaaRefreshInput by remember { mutableStateOf("") }
+    var jsonInput by remember { mutableStateOf("") }
 
     var phoneErr by remember { mutableStateOf<String?>(null) }
     var pwdErr by remember { mutableStateOf<String?>(null) }
     var smsErr by remember { mutableStateOf<String?>(null) }
     var tokenErr by remember { mutableStateOf<String?>(null) }
+    var jsonErr by remember { mutableStateOf<String?>(null) }
+
+    val context = LocalContext.current
+    val jsonFilePicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) {
+            val text = runCatching {
+                context.contentResolver.openInputStream(uri)
+                    ?.bufferedReader(Charsets.UTF_8)
+                    ?.use { it.readText() }
+            }.getOrNull()
+            if (text.isNullOrBlank()) {
+                jsonErr = "读取 JSON 文件失败，请确认文件可访问"
+            } else {
+                jsonInput = text
+                jsonErr = null
+            }
+        }
+    }
 
     val snackbarHostState = remember { SnackbarHostState() }
 
@@ -100,8 +125,8 @@ fun LoginScreen(
         )
     }
 
-    val modes = remember { listOf(LoginMode.PASSWORD, LoginMode.SMS, LoginMode.TOKEN) }
-    val modeLabels = remember { listOf("密码登录", "短信验证", "导入 Token") }
+    val modes = remember { listOf(LoginMode.PASSWORD, LoginMode.SMS, LoginMode.TOKEN, LoginMode.JSON) }
+    val modeLabels = remember { listOf("密码登录", "短信验证", "导入 Token", "导入 JSON") }
     val selectedIdx = modes.indexOf(state.loginMode).coerceAtLeast(0)
 
     Box(
@@ -148,6 +173,7 @@ fun LoginScreen(
                     pwdErr = null
                     smsErr = null
                     tokenErr = null
+                    jsonErr = null
                     onModeChange(modes[idx])
                 },
             )
@@ -205,6 +231,57 @@ fun LoginScreen(
                             loading = state.isLoading,
                             enabled = !state.isLoading,
                             modifier = Modifier.fillMaxWidth(),
+                        )
+                    } else if (mode == LoginMode.JSON) {
+                        GalleryTextField(
+                            label = "会话 JSON",
+                            value = jsonInput,
+                            onValueChange = {
+                                jsonInput = it
+                                jsonErr = null
+                            },
+                            placeholder = "粘贴 App / Python 导出的 Session JSON（含 uaa_token、uaa_refresh_token 等）",
+                            errorText = jsonErr,
+                            singleLine = false,
+                            minLines = 7,
+                            maxLines = 10,
+                            monospace = true,
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            GalleryButton(
+                                text = "选择文件",
+                                onClick = {
+                                    jsonErr = null
+                                    jsonFilePicker.launch(arrayOf("*/*"))
+                                },
+                                variant = ButtonVariant.SURFACE,
+                                enabled = !state.isLoading,
+                                compact = true,
+                                modifier = Modifier.weight(1f),
+                            )
+                            GalleryButton(
+                                text = "解析并登录",
+                                onClick = {
+                                    val raw = jsonInput.trim()
+                                    if (raw.isBlank()) {
+                                        jsonErr = "请粘贴或选择 Session JSON 文件"
+                                    } else {
+                                        onImportSessionJson(raw)
+                                    }
+                                },
+                                loading = state.isLoading,
+                                enabled = !state.isLoading,
+                                compact = true,
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                        Text(
+                            text = "支持 App 导出的会话 JSON、.lynkco_session.json 与青龙账号 JSON，兼容 snake_case / camelCase 字段。",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = GalleryColors.InkSecondary,
                         )
                     } else {
                         GalleryTextField(

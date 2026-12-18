@@ -2,6 +2,17 @@
 
 本项目遵循语义化版本号；每次修改 `lynkco-app/app/build.gradle.kts` 中的 `versionName` 并推送至 `main` 时，GitHub Actions 会自动提取本文件中对应版本的详细中文说明并发布到 GitHub Releases。
 
+## [1.3.10] - 2026-12-18
+
+### ✨ 新增功能
+- **登录页新增「导入 JSON」模式**：支持直接粘贴或通过文件选择器读取 App / Python 导出的 Session JSON（`.lynkco_session.json`、青龙账号 JSON 等），兼容 `snake_case` / `camelCase` 字段及 JSON 数组首项；导入后自动校验并刷新 UAA 会话、保存到本地 Keystore 加密存储并同步个人、签到与车况数据。
+- **UAA 会话失效统一处理**：新增 `UaaSessionExpiredException`，对 HTTP 401 及 `user-login-invalid-expired`、`user-refresh-invalid-expired`、`user-login-invalid`、`user-crowded-out`、`user-not-login`、`invalid_token` 等业务码自动清除本地失效凭据并退回登录页；后台 `AutoSignWorker` 检测到失效同样清除凭据并发送通知，回到前台时自动同步登录状态。
+
+### 🐛 问题修复
+- **区分登录态失效与临时网络/业务异常**：`ensureValidUaaSession` 自动刷新失败后先判断是否为登录态失效，仅在确实失效时触发重新登录，其余校验失败保留原始错误信息，避免误清凭据。
+
+---
+
 ## [1.3.9] - 2026-12-15
 
 ### 🐛 问题修复

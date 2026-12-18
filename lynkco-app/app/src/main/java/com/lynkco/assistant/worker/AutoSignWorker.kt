@@ -13,6 +13,7 @@ import com.lynkco.assistant.data.SessionStore
 import com.lynkco.assistant.data.SignAttemptLog
 import com.lynkco.assistant.network.ApiException
 import com.lynkco.assistant.network.LynkCoApiClient
+import com.lynkco.assistant.network.UaaSessionExpiredException
 import com.lynkco.assistant.util.Notifier
 import java.time.Duration
 import java.time.LocalDate
@@ -79,7 +80,11 @@ class AutoSignWorker(
                     message = e.message ?: "API 异常",
                 ),
             )
-            if (e.httpCode == 401 || e.apiCode == "NO_TOKEN" || e.message?.contains("过期") == true) {
+            if (e is UaaSessionExpiredException || e.apiCode == "UAA_SESSION_EXPIRED" ||
+                e.httpCode == 401 || e.apiCode == "NO_TOKEN" || e.message?.contains("过期") == true
+            ) {
+                // 清除失效凭据，用户下次打开 App 将直接进入登录界面
+                store.clearAuthTokens()
                 Notifier.notifySignEvent(
                     applicationContext,
                     "领克登录已失效",
