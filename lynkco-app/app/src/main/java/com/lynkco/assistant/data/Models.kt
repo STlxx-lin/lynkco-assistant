@@ -1,5 +1,20 @@
 package com.lynkco.assistant.data
 
+import androidx.compose.runtime.Immutable
+
+enum class ThemeMode(val code: String) {
+    SYSTEM("SYSTEM"),
+    LIGHT("LIGHT"),
+    DARK("DARK"),
+    ;
+
+    companion object {
+        fun fromCode(code: String): ThemeMode =
+            entries.firstOrNull { it.code.equals(code.trim(), ignoreCase = true) } ?: SYSTEM
+    }
+}
+
+@Immutable
 data class LynkCoSession(
     val uaaToken: String = "",
     val uaaRefreshToken: String = "",
@@ -42,6 +57,8 @@ data class LynkCoSession(
     val autoCommentEnabled: Boolean = false,
     val autoCommentLines: String = "",
     val lastAutoCommentDate: String = "",
+    val themeMode: String = ThemeMode.SYSTEM.code,
+    val lastCloudRunUrl: String = "",
 ) {
     companion object {
         // 默认避开 GitHub Actions 高峰时段（UTC 00:xx / 12:xx，即北京时间 08:xx / 20:xx）及整 5 分钟刻度
@@ -144,6 +161,7 @@ data class GitHubSyncResult(
     val syncedSecrets: List<String> = emptyList(),
 )
 
+@Immutable
 data class GitHubWorkflowRunInfo(
     val runId: Long,
     val name: String,
@@ -153,6 +171,7 @@ data class GitHubWorkflowRunInfo(
     val htmlUrl: String,
 )
 
+@Immutable
 data class AppReleaseInfo(
     val tagName: String,
     val versionName: String,
@@ -165,25 +184,6 @@ data class AppReleaseInfo(
     val apkSizeBytes: Long,
     val sha256AssetUrl: String = "",
     val expectedSha256: String = "",
-)
-
-data class GitHubConfigDraft(
-    val repo: String,
-    val pat: String,
-    val secretName: String,
-    val syncPat: Boolean,
-    val autoSyncOnLogin: Boolean,
-    val apiBaseUrl: String,
-    val workflowFile: String,
-    val notifyChannel: String,
-    val notifyTarget: String,
-    val notifyExtra: String,
-    val pollEnabled: Boolean,
-    val primaryHour: Int,
-    val primaryMinute: Int,
-    val backupEnabled: Boolean,
-    val backupHour: Int,
-    val backupMinute: Int,
 )
 
 data class GeetestConfig(
@@ -200,6 +200,7 @@ data class GeetestResult(
     val captchaOutput: String,
 )
 
+@Immutable
 data class UserProfile(
     val id: String,
     val displayName: String,
@@ -219,6 +220,7 @@ data class UserProfile(
     val expireDate: String,
 )
 
+@Immutable
 data class SignDayStatus(
     val date: String,
     val signStatus: Int,
@@ -226,17 +228,20 @@ data class SignDayStatus(
     val isSigned: Boolean get() = signStatus == 1
 }
 
+@Immutable
 data class ContinueSignInfo(
     val continueDays: Int,
     val signCardNumber: Int,
 )
 
+@Immutable
 data class SignTaskItem(
     val taskName: String,
     val taskProcess: String,
     val rewardContent: List<String>,
 )
 
+@Immutable
 data class AccountTaskItem(
     val collectionType: String,
     val catalogueName: String,
@@ -249,6 +254,7 @@ data class AccountTaskItem(
     val isDone: Boolean get() = taskStatus == 1
 }
 
+@Immutable
 data class ExploreArticleItem(
     val id: String,
     val title: String,
@@ -266,6 +272,7 @@ data class TaskActionResult(
     val resolvedTargetId: String = "",
 )
 
+@Immutable
 data class CouponCenterItem(
     val id: Long,
     val couponCode: String,
@@ -296,6 +303,7 @@ data class CouponPullSummary(
     val message: String,
 )
 
+@Immutable
 data class SignAttemptLog(
     val timestamp: String,
     val action: String,
@@ -312,6 +320,7 @@ data class SignExecutionResult(
     val rewardSummary: String = "",
 )
 
+@Immutable
 data class VehicleInfo(
     val vin: String,
     val plateNo: String,
@@ -327,6 +336,7 @@ data class VehicleInfo(
     val iccid: String = "",
 )
 
+@Immutable
 data class VehicleStatus(
     val updateTimeMs: Long,
     val fuelLevelPct: String,
@@ -349,6 +359,7 @@ data class VehicleStatus(
     val totalUnread: Int,
 )
 
+@Immutable
 data class DashboardData(
     val refreshedAt: String,
     val profile: UserProfile,

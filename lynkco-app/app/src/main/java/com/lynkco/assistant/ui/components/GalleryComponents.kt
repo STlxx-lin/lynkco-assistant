@@ -14,6 +14,9 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,17 +26,23 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -71,9 +80,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.lynkco.assistant.ui.theme.GalleryCardPadding
 import com.lynkco.assistant.ui.theme.GalleryColors
-import com.lynkco.assistant.ui.theme.GalleryHorizontalPadding
+import com.lynkco.assistant.ui.theme.GalleryContentMaxWidth
+import com.lynkco.assistant.ui.theme.GallerySpacing
+import com.lynkco.assistant.ui.theme.GalleryType
 import com.lynkco.assistant.ui.theme.RamsEasing
+import com.lynkco.assistant.ui.theme.rememberGalleryHorizontalPadding
 import com.lynkco.assistant.ui.theme.tnum
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -82,7 +95,7 @@ import okhttp3.Request
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
-private object AvatarLoader {
+internal object NetworkImageLoader {
     private val cache = ConcurrentHashMap<String, Bitmap>()
     private val client = OkHttpClient.Builder()
         .connectTimeout(8, TimeUnit.SECONDS)
@@ -122,7 +135,7 @@ fun BrandMark(
     ) {
         Text(
             text = "L",
-            color = Color.White,
+            color = GalleryColors.OnAccent,
             fontWeight = FontWeight.Bold,
             fontSize = (size.value * 0.5f).sp,
             letterSpacing = (-0.5).sp,
@@ -139,7 +152,7 @@ fun UserAvatar(
 ) {
     var bitmap by remember(avatarUrl) { mutableStateOf<Bitmap?>(null) }
     LaunchedEffect(avatarUrl) {
-        bitmap = AvatarLoader.load(avatarUrl)
+        bitmap = NetworkImageLoader.load(avatarUrl)
     }
     Box(
         modifier = modifier
@@ -205,20 +218,26 @@ fun GallerySectionHeader(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .padding(bottom = 12.dp),
+            .padding(bottom = GallerySpacing.s12),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
             text = title,
-            style = MaterialTheme.typography.titleSmall.copy(fontSize = 15.sp),
+            style = GalleryType.titleS,
             color = GalleryColors.Ink,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false),
         )
         if (!trailing.isNullOrBlank()) {
             Text(
                 text = trailing,
-                style = MaterialTheme.typography.bodySmall.tnum(),
+                style = GalleryType.bodyS.tnum(),
                 color = GalleryColors.InkSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(start = GallerySpacing.s8),
             )
         }
     }
@@ -275,9 +294,11 @@ fun GalleryPill(
         )
         Text(
             text = text,
-            style = MaterialTheme.typography.labelMedium,
+            style = GalleryType.labelM,
             color = textColor,
             maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            softWrap = false,
         )
     }
 }
@@ -309,12 +330,13 @@ fun GalleryButton(
 
     val containerColor = when (variant) {
         ButtonVariant.ACCENT -> if (pressed) GalleryColors.AccentPressed else GalleryColors.Accent
-        ButtonVariant.INK -> if (pressed) Color(0xFF26262A) else GalleryColors.Ink
+        ButtonVariant.INK -> if (pressed) GalleryColors.InkPressed else GalleryColors.Ink
         ButtonVariant.SURFACE -> if (pressed) GalleryColors.SurfacePressed else GalleryColors.Surface
         ButtonVariant.DANGER -> if (pressed) GalleryColors.DangerTint else GalleryColors.Surface
     }
     val contentColor = when (variant) {
-        ButtonVariant.ACCENT, ButtonVariant.INK -> Color.White
+        ButtonVariant.ACCENT -> GalleryColors.OnAccent
+        ButtonVariant.INK -> GalleryColors.OnInk
         ButtonVariant.SURFACE -> GalleryColors.Ink
         ButtonVariant.DANGER -> GalleryColors.Danger
     }
@@ -324,7 +346,7 @@ fun GalleryButton(
         else -> null
     }
     val shape = RoundedCornerShape(if (compact) 11.dp else 14.dp)
-    val height = if (compact) 40.dp else 50.dp
+    val height = if (compact) 48.dp else 50.dp
 
     Box(
         modifier = modifier
@@ -353,11 +375,11 @@ fun GalleryButton(
         } else {
             Text(
                 text = text,
-                style = if (compact) MaterialTheme.typography.labelLarge.copy(fontSize = 13.5.sp)
-                else MaterialTheme.typography.labelLarge.copy(fontSize = 15.sp),
+                style = if (compact) GalleryType.labelL else GalleryType.titleS,
                 color = contentColor,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
+                softWrap = false,
             )
         }
     }
@@ -388,7 +410,7 @@ fun GalleryIconButton(
 
     Box(
         modifier = modifier
-            .size(40.dp)
+            .size(48.dp)
             .scale(scale)
             .alpha(if (enabled) 1f else 0.36f)
             .clip(RoundedCornerShape(12.dp))
@@ -419,7 +441,7 @@ fun GallerySwitch(
     enabled: Boolean = true,
 ) {
     val trackColor by animateColorAsState(
-        targetValue = if (checked) GalleryColors.Accent else Color(0x29111113),
+        targetValue = if (checked) GalleryColors.Accent else GalleryColors.Track,
         animationSpec = tween(durationMillis = 220, easing = RamsEasing),
         label = "swTrack",
     )
@@ -434,12 +456,11 @@ fun GallerySwitch(
             .alpha(if (enabled) 1f else 0.45f)
             .clip(CircleShape)
             .background(trackColor)
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
+            .toggleable(
+                value = checked,
                 enabled = enabled,
                 role = Role.Switch,
-                onClick = { onCheckedChange(!checked) },
+                onValueChange = onCheckedChange,
             )
             .padding(3.dp),
         contentAlignment = Alignment.CenterStart,
@@ -449,7 +470,31 @@ fun GallerySwitch(
                 .offset(x = thumbOffset)
                 .size(22.dp)
                 .clip(CircleShape)
-                .background(Color.White),
+                .background(GalleryColors.Thumb),
+        )
+    }
+}
+
+/** 统一的敏感字段显隐切换（48dp 触控区 + Role.Button + 状态化 contentDescription）。 */
+@Composable
+fun GalleryVisibilityToggle(
+    visible: Boolean,
+    onToggle: () -> Unit,
+    modifier: Modifier = Modifier,
+    contentDescription: String = if (visible) "隐藏内容" else "显示内容",
+) {
+    Box(
+        modifier = modifier
+            .size(48.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .clickable(role = Role.Button, onClickLabel = contentDescription, onClick = onToggle),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = if (visible) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+            contentDescription = contentDescription,
+            tint = GalleryColors.InkSecondary,
+            modifier = Modifier.size(20.dp),
         )
     }
 }
@@ -464,6 +509,7 @@ fun GallerySegmentedControl(
     Row(
         modifier = modifier
             .fillMaxWidth()
+            .selectableGroup()
             .clip(RoundedCornerShape(13.dp))
             .background(GalleryColors.Surface)
             .border(1.dp, GalleryColors.Border, RoundedCornerShape(13.dp))
@@ -485,14 +531,15 @@ fun GallerySegmentedControl(
             Box(
                 modifier = Modifier
                     .weight(1f)
-                    .height(40.dp)
+                    .heightIn(min = 40.dp)
                     .clip(RoundedCornerShape(9.dp))
                     .background(bg)
                     .then(
                         if (selected) Modifier.border(1.dp, GalleryColors.Border, RoundedCornerShape(9.dp))
                         else Modifier,
                     )
-                    .clickable(
+                    .selectable(
+                        selected = selected,
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
                         role = Role.Tab,
@@ -500,14 +547,13 @@ fun GallerySegmentedControl(
                     ),
                 contentAlignment = Alignment.Center,
             ) {
-                Text(
+                AutoSizeText(
                     text = label,
-                    style = MaterialTheme.typography.labelLarge.copy(
-                        fontSize = 13.5.sp,
+                    style = GalleryType.labelL.copy(
                         fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                     ),
                     color = txtColor,
-                    maxLines = 1,
+                    minFontSize = 11.sp,
                 )
             }
         }
@@ -553,9 +599,9 @@ fun GalleryTextField(
         if (label.isNotBlank()) {
             Text(
                 text = label,
-                style = MaterialTheme.typography.labelMedium.copy(fontSize = 13.sp),
+                style = GalleryType.bodyS.copy(fontWeight = FontWeight.Medium),
                 color = GalleryColors.InkSecondary,
-                modifier = Modifier.padding(bottom = 7.dp),
+                modifier = Modifier.padding(bottom = GallerySpacing.s8),
             )
         }
         val shape = RoundedCornerShape(13.dp)
@@ -581,9 +627,8 @@ fun GalleryTextField(
                 if (value.isEmpty() && placeholder.isNotEmpty()) {
                     Text(
                         text = placeholder,
-                        style = MaterialTheme.typography.bodyLarge.copy(
+                        style = (if (monospace) GalleryType.bodyS else GalleryType.bodyL).copy(
                             fontFamily = if (monospace) FontFamily.Monospace else FontFamily.SansSerif,
-                            fontSize = if (monospace) 13.5.sp else 15.sp,
                         ),
                         color = GalleryColors.InkTertiary,
                         maxLines = if (singleLine) 1 else 2,
@@ -601,10 +646,9 @@ fun GalleryTextField(
                     visualTransformation = visualTransformation,
                     interactionSource = interactionSource,
                     cursorBrush = SolidColor(GalleryColors.Accent),
-                    textStyle = MaterialTheme.typography.bodyLarge.copy(
+                    textStyle = (if (monospace) GalleryType.bodyM else GalleryType.bodyL).copy(
                         color = GalleryColors.Ink,
                         fontFamily = if (monospace) FontFamily.Monospace else FontFamily.SansSerif,
-                        fontSize = if (monospace) 14.sp else 15.sp,
                         fontFeatureSettings = "tnum",
                     ),
                 )
@@ -617,9 +661,9 @@ fun GalleryTextField(
         if (hasError) {
             Text(
                 text = errorText.orEmpty(),
-                style = MaterialTheme.typography.labelMedium,
+                style = GalleryType.labelM,
                 color = GalleryColors.Danger,
-                modifier = Modifier.padding(top = 6.dp),
+                modifier = Modifier.padding(top = GallerySpacing.s6),
             )
         }
     }
@@ -630,22 +674,39 @@ fun GalleryInlineAlert(
     message: String,
     onDismiss: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
+    actionLabel: String? = null,
+    onAction: (() -> Unit)? = null,
 ) {
     Row(
         modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
             .background(GalleryColors.DangerTint)
-            .padding(start = 14.dp, end = if (onDismiss != null) 6.dp else 14.dp, top = 10.dp, bottom = 10.dp),
+            .padding(start = 14.dp, end = if (onDismiss != null || onAction != null) 6.dp else 14.dp, top = 10.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Text(
             text = message,
-            style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp),
+            style = GalleryType.bodyS,
             color = GalleryColors.Danger,
             modifier = Modifier.weight(1f),
         )
+        if (onAction != null && !actionLabel.isNullOrBlank()) {
+            Box(
+                modifier = Modifier
+                    .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable(role = Role.Button, onClick = onAction),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = actionLabel,
+                    style = GalleryType.labelM.copy(fontWeight = FontWeight.SemiBold),
+                    color = GalleryColors.Danger,
+                )
+            }
+        }
         if (onDismiss != null) {
             GalleryIconButton(
                 icon = Icons.Rounded.Close,
@@ -663,6 +724,7 @@ fun GalleryToastHost(
     hostState: SnackbarHostState,
     modifier: Modifier = Modifier,
 ) {
+    val horizontalPadding = rememberGalleryHorizontalPadding()
     SnackbarHost(
         hostState = hostState,
         modifier = modifier,
@@ -670,24 +732,21 @@ fun GalleryToastHost(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = GalleryHorizontalPadding),
+                .padding(horizontal = horizontalPadding),
             contentAlignment = Alignment.Center,
         ) {
             Box(
                 modifier = Modifier
                     .clip(CircleShape)
                     .background(GalleryColors.Ink)
-                    .padding(horizontal = 18.dp, vertical = 10.dp),
+                    .padding(horizontal = 18.dp, vertical = GallerySpacing.s12),
             ) {
                 Text(
                     text = data.visuals.message,
-                    style = MaterialTheme.typography.bodySmall.copy(
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Medium,
-                    ),
-                    color = Color.White,
+                    style = GalleryType.bodyS.copy(fontWeight = FontWeight.Medium),
+                    color = GalleryColors.OnInk,
                     textAlign = TextAlign.Center,
-                    maxLines = 2,
+                    maxLines = 3,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
@@ -708,6 +767,7 @@ fun GalleryBottomSheet(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val horizontalPadding = rememberGalleryHorizontalPadding()
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
@@ -717,20 +777,23 @@ fun GalleryBottomSheet(
         dragHandle = {
             Box(
                 modifier = Modifier
-                    .padding(top = 12.dp, bottom = 6.dp)
+                    .padding(top = GallerySpacing.s12, bottom = GallerySpacing.s6)
                     .size(width = 36.dp, height = 4.dp)
                     .clip(CircleShape)
-                    .background(Color(0x29111113)),
+                    .background(GalleryColors.Handle),
             )
         },
     ) {
         Column(
             modifier = Modifier
+                .align(Alignment.CenterHorizontally)
+                .widthIn(max = GalleryContentMaxWidth)
                 .fillMaxWidth()
                 .navigationBarsPadding()
-                .padding(horizontal = GalleryHorizontalPadding)
-                .padding(bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = horizontalPadding)
+                .padding(bottom = GallerySpacing.s24),
+            verticalArrangement = Arrangement.spacedBy(GallerySpacing.s16),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -739,7 +802,7 @@ fun GalleryBottomSheet(
             ) {
                 Text(
                     text = title,
-                    style = MaterialTheme.typography.titleLarge,
+                    style = GalleryType.titleL,
                     color = GalleryColors.Ink,
                 )
                 GalleryIconButton(
@@ -753,8 +816,8 @@ fun GalleryBottomSheet(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    .padding(top = GallerySpacing.s4),
+                horizontalArrangement = Arrangement.spacedBy(GallerySpacing.s12),
             ) {
                 GalleryButton(
                     text = cancelText,
@@ -771,5 +834,31 @@ fun GalleryBottomSheet(
                 )
             }
         }
+    }
+}
+
+/** 通用网络图片：复用 OkHttp + BitmapFactory + 内存缓存，无新依赖。 */
+@Composable
+fun NetworkImage(
+    url: String,
+    contentDescription: String?,
+    modifier: Modifier = Modifier,
+    contentScale: ContentScale = ContentScale.Crop,
+    fallback: @Composable () -> Unit = {},
+) {
+    var bitmap by remember(url) { mutableStateOf<Bitmap?>(null) }
+    LaunchedEffect(url) {
+        bitmap = NetworkImageLoader.load(url)
+    }
+    val loaded = bitmap
+    if (loaded != null) {
+        Image(
+            bitmap = loaded.asImageBitmap(),
+            contentDescription = contentDescription,
+            contentScale = contentScale,
+            modifier = modifier,
+        )
+    } else {
+        fallback()
     }
 }

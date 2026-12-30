@@ -2,6 +2,17 @@
 
 本模块遵循语义化版本号；每次修改 `lynkco-npatch-module/app/build.gradle.kts` 中的 `versionName` 并推送至 `main` 时，GitHub Actions 会自动提取本文件中对应版本的详细中文说明并发布到 GitHub Releases（Tag 前缀 `module-v`）。
 
+## [1.2.0] - 2026-12-18
+
+### ✨ 新增功能
+- **凭证写入 / 免登录注入**：新增 `InjectActivity` 与首页「凭证写入」卡片，支持粘贴 `.lynkco_session.json`（兼容 snake_case / camelCase 字段）并写入本 APP 待注入配置。
+- **UAA 登录态注入**：模块在目标 App 主进程启动 / 重启时通过反射调用 `SWUserSessionComponent.login(userInfo, UserToken)`，写入 `user_token` 与 `user_data` 并触发现有登录事件，应用内即处于已登录状态。
+- **GRIC 登录态注入**：向 `MOD_LOGIN` MMKV 写入 `MODULE_LOGIN_ACCESS_TOKEN` / `MODULE_LOGIN_REFRESH_TOKEN` / `MODULE_LOGIN_USER_ID`，并向 `ONE_SDK_NETWORK` MMKV 写入 `UUID` 设备号，供 GRIC SDK 发送鉴权请求。
+- **设备号同步**：注入生效后 `DeviceIdObserver.getDeviceId()` 返回会话中的 `uaa_device_id`，保证 UAA 刷新与请求设备号一致。
+- **用户信息采集**：Hook `saveUserInfo` / `login` / `getUserInfo` 自动捕获并缓存 `user_data`，写入凭证时自动合并，亦可随 JSON 的 `user_data` 字段一起导入。
+- **注入状态回传**：模块通过 Provider 回传注入结果（UAA / GRIC 是否成功），首页与注入页显示「未写入 / 待生效 / 已注入 / 注入失败」状态。
+- **Provider 新增接口**：`get_inject` / `get_user_data` / `put_user_data` / `report_inject_status`，`get_config` 增加 `inject_version` 供模块轮询变更。
+
 ## [1.1.0] - 2026-12-18
 
 ### ✨ 新增功能

@@ -1,3 +1,6 @@
+# Local reverse-engineering workspace, samples, archives & leftovers (see docs/PROJECT_CLASSIFICATION.md)
+artifacts/
+
 # Sensitive sessions, credentials & captured personal data
 .lynkco_session.json
 .lynkco_token
@@ -60,3 +63,6 @@ lynkco-npatch-module/*.xml
 # OS
 .DS_Store
 Thumbs.db
+
+# Local agent workspace plans
+.zcode/

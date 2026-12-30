@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -35,6 +36,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -53,10 +55,18 @@ import com.lynkco.assistant.ui.components.GalleryButton
 import com.lynkco.assistant.ui.components.GalleryInlineAlert
 import com.lynkco.assistant.ui.components.GallerySegmentedControl
 import com.lynkco.assistant.ui.components.GalleryTextField
+import com.lynkco.assistant.ui.components.GalleryVisibilityToggle
 import com.lynkco.assistant.ui.components.GalleryToastHost
 import com.lynkco.assistant.ui.theme.GalleryColors
-import com.lynkco.assistant.ui.theme.GalleryHorizontalPadding
+import com.lynkco.assistant.ui.theme.GalleryContentMaxWidth
+import com.lynkco.assistant.ui.theme.GallerySectionGap
+import com.lynkco.assistant.ui.theme.GallerySpacing
+import com.lynkco.assistant.ui.theme.GalleryType
 import com.lynkco.assistant.ui.theme.RamsEasing
+import com.lynkco.assistant.ui.theme.rememberGalleryHorizontalPadding
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable
 fun LoginScreen(
@@ -88,20 +98,30 @@ fun LoginScreen(
     var jsonErr by remember { mutableStateOf<String?>(null) }
 
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var readingJsonFile by remember { mutableStateOf(false) }
     val jsonFilePicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument(),
     ) { uri ->
         if (uri != null) {
-            val text = runCatching {
-                context.contentResolver.openInputStream(uri)
-                    ?.bufferedReader(Charsets.UTF_8)
-                    ?.use { it.readText() }
-            }.getOrNull()
-            if (text.isNullOrBlank()) {
-                jsonErr = "读取 JSON 文件失败，请确认文件可访问"
-            } else {
-                jsonInput = text
-                jsonErr = null
+            // 在 IO 线程读取文本，避免大 JSON 文件阻塞主线程导致 ANR
+            readingJsonFile = true
+            jsonErr = null
+            scope.launch {
+                val text = withContext(Dispatchers.IO) {
+                    runCatching {
+                        context.contentResolver.openInputStream(uri)
+                            ?.bufferedReader(Charsets.UTF_8)
+                            ?.use { it.readText() }
+                    }.getOrNull()
+                }
+                readingJsonFile = false
+                if (text.isNullOrBlank()) {
+                    jsonErr = "读取 JSON 文件失败，请确认文件可访问"
+                } else {
+                    jsonInput = text
+                    jsonErr = null
+                }
             }
         }
     }
@@ -136,32 +156,34 @@ fun LoginScreen(
             .statusBarsPadding()
             .navigationBarsPadding()
             .imePadding(),
+        contentAlignment = Alignment.TopCenter,
     ) {
         Column(
             modifier = Modifier
+                .widthIn(max = GalleryContentMaxWidth)
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = GalleryHorizontalPadding)
-                .padding(top = 28.dp, bottom = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(18.dp),
+                .padding(horizontal = rememberGalleryHorizontalPadding())
+                .padding(top = GallerySpacing.s24, bottom = GallerySpacing.s24),
+            verticalArrangement = Arrangement.spacedBy(GallerySectionGap),
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(GallerySpacing.s12),
             ) {
                 BrandMark(size = 36.dp)
                 Text(
                     text = "领克签到助手",
-                    style = MaterialTheme.typography.titleMedium.copy(fontSize = 15.5.sp),
+                    style = GalleryType.titleS,
                     color = GalleryColors.Ink,
                 )
             }
 
-            Spacer(modifier = Modifier.height(6.dp))
+            Spacer(modifier = Modifier.height(GallerySpacing.s6))
 
             Text(
                 text = "登录领克账号",
-                style = MaterialTheme.typography.headlineMedium,
+                style = GalleryType.numXL,
                 color = GalleryColors.Ink,
             )
 
@@ -193,7 +215,7 @@ fun LoginScreen(
                 },
                 label = "loginMode",
             ) { mode ->
-                Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(GallerySpacing.s16)) {
                     if (mode == LoginMode.TOKEN) {
                         GalleryTextField(
                             label = "UAA Token",
@@ -249,16 +271,16 @@ fun LoginScreen(
                         )
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            horizontalArrangement = Arrangement.spacedBy(GallerySpacing.s12),
                         ) {
                             GalleryButton(
-                                text = "选择文件",
+                                text = if (readingJsonFile) "读取中…" else "选择文件",
                                 onClick = {
                                     jsonErr = null
                                     jsonFilePicker.launch(arrayOf("*/*"))
                                 },
                                 variant = ButtonVariant.SURFACE,
-                                enabled = !state.isLoading,
+                                enabled = !state.isLoading && !readingJsonFile,
                                 compact = true,
                                 modifier = Modifier.weight(1f),
                             )
@@ -273,7 +295,7 @@ fun LoginScreen(
                                     }
                                 },
                                 loading = state.isLoading,
-                                enabled = !state.isLoading,
+                                enabled = !state.isLoading && !readingJsonFile,
                                 compact = true,
                                 modifier = Modifier.weight(1f),
                             )
@@ -313,21 +335,11 @@ fun LoginScreen(
                                     PasswordVisualTransformation()
                                 },
                                 trailing = {
-                                    Box(
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(9.dp))
-                                            .clickable(
-                                                interactionSource = remember { MutableInteractionSource() },
-                                                indication = null,
-                                            ) { passwordVisible = !passwordVisible }
-                                            .padding(horizontal = 10.dp, vertical = 8.dp),
-                                    ) {
-                                        Text(
-                                            text = if (passwordVisible) "隐藏" else "显示",
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = GalleryColors.InkSecondary,
-                                        )
-                                    }
+                                    GalleryVisibilityToggle(
+                                        visible = passwordVisible,
+                                        onToggle = { passwordVisible = !passwordVisible },
+                                        contentDescription = if (passwordVisible) "隐藏密码" else "显示密码",
+                                    )
                                 },
                             )
 
@@ -354,9 +366,9 @@ fun LoginScreen(
                             Column {
                                 Text(
                                     text = "短信验证码",
-                                    style = MaterialTheme.typography.labelMedium.copy(fontSize = 13.sp),
+                                    style = GalleryType.bodyS.copy(fontWeight = FontWeight.Medium),
                                     color = GalleryColors.InkSecondary,
-                                    modifier = Modifier.padding(bottom = 7.dp),
+                                    modifier = Modifier.padding(bottom = GallerySpacing.s8),
                                 )
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
@@ -374,7 +386,7 @@ fun LoginScreen(
                                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                         modifier = Modifier.weight(1f),
                                     )
-                                    Spacer(modifier = Modifier.width(10.dp))
+                                    Spacer(modifier = Modifier.width(GallerySpacing.s12))
                                     GalleryButton(
                                         text = if (state.smsCountdownSec > 0) "${state.smsCountdownSec}s 后重发" else "滑块发短信",
                                         onClick = {
@@ -408,13 +420,11 @@ fun LoginScreen(
                 }
             }
 
-            Spacer(modifier = Modifier.weight(1f, fill = true))
-
             Text(
                 text = "凭据仅保存在本机加密存储；云端自动签到使用独立仓库 Secret 加密传输。",
-                style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
+                style = GalleryType.labelM,
                 color = GalleryColors.InkTertiary,
-                modifier = Modifier.padding(top = 16.dp),
+                modifier = Modifier.padding(top = GallerySpacing.s16),
             )
         }
 
@@ -422,7 +432,7 @@ fun LoginScreen(
             hostState = snackbarHostState,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .padding(bottom = 28.dp),
+                .padding(bottom = GallerySpacing.s24),
         )
     }
 }

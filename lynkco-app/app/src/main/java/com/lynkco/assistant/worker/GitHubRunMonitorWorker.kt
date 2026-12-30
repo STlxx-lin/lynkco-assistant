@@ -18,6 +18,11 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.concurrent.TimeUnit
 
+data class CloudRunCheckResult(
+    val summary: String,
+    val htmlUrl: String = "",
+)
+
 class GitHubRunMonitorWorker(
     appContext: Context,
     params: WorkerParameters,
@@ -68,15 +73,18 @@ class GitHubRunMonitorWorker(
             context: Context,
             store: SessionStore,
             forceNotify: Boolean,
-        ): String {
+        ): CloudRunCheckResult {
             val session = store.load()
             val repo = GitHubSecretsClient.normalizeRepo(session.githubRepo)
             if (repo.isBlank() || session.githubPat.isBlank()) {
-                return "请先保存 GitHub 仓库与 PAT 配置"
+                return CloudRunCheckResult("请先保存 GitHub 仓库与 PAT 配置")
             }
             val client = GitHubSecretsClient(store)
             val run = client.fetchLatestWorkflowRun(session)
-                ?: return "暂未查询到 $repo 的 Actions 运行记录（请先部署脚本并触发一次运行）"
+                ?: return CloudRunCheckResult("暂未查询到 $repo 的 Actions 运行记录（请先部署脚本并触发一次运行）")
+            if (run.htmlUrl.isNotBlank() && session.lastCloudRunUrl != run.htmlUrl) {
+                store.save(store.load().copy(lastCloudRunUrl = run.htmlUrl))
+            }
 
             val localTime = formatIsoToLocal(run.updatedAt)
             val isCompleted = run.status.equals("completed", ignoreCase = true)
@@ -108,7 +116,7 @@ class GitHubRunMonitorWorker(
                     id = 1003,
                 )
             }
-            return summary
+            return CloudRunCheckResult(summary, run.htmlUrl)
         }
 
         private fun formatIsoToLocal(isoStr: String): String {

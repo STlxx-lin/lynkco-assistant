@@ -21,7 +21,7 @@ cron: 17 9,21 * * *
    - 可选 GRIC 实时车况速览与低油量/低电瓶电压提醒
 5. 通知集成：自动调用青龙内置 notify.py，同时支持 PushPlus / Server酱 / 企微 / 飞书 / 钉钉 / Bark / Telegram / ntfy 8 渠道直推与按需静默模式。
 
-详细部署教程与全部环境变量说明请查阅同仓库文档：QINGLONG_GUIDE.md
+详细部署教程与全部环境变量说明请查阅同仓库文档：docs/QINGLONG_GUIDE.md
 """
 
 from __future__ import annotations
@@ -49,6 +49,14 @@ from pathlib import Path
 from typing import Any
 
 SCRIPT_VERSION = "1.0.0"
+
+
+def _repo_base_dir() -> Path:
+    """脚本位于仓库 scripts/ 子目录时返回仓库根目录；青龙面板等独立环境返回脚本所在目录。"""
+    script_dir = Path(__file__).resolve().parent
+    if script_dir.name == "scripts" and (script_dir.parent / "lynkco-app").is_dir():
+        return script_dir.parent
+    return script_dir
 
 # ======================== UAA Gateway Constants ========================
 UAA_APP_KEY = "204644386"
@@ -612,7 +620,7 @@ def load_accounts(accounts_file: Path | None = None) -> tuple[list[AccountConfig
     candidates: list[Path] = []
     if accounts_file:
         candidates.append(accounts_file)
-    candidates.append(Path(__file__).resolve().parent / ".lynkco_session.json")
+    candidates.append(_repo_base_dir() / ".lynkco_session.json")
     for p in candidates:
         if p.exists():
             raw = p.read_text(encoding="utf-8").strip()
@@ -2212,7 +2220,7 @@ def main() -> int:
             send_notifications("领克青龙任务失败（未配置账号）", msg, msg)
         return 1
 
-    default_state = Path(_env_str("LYNKCO_STATE_FILE", str(Path(__file__).resolve().parent / ".lynkco_ql_state.json")))
+    default_state = Path(_env_str("LYNKCO_STATE_FILE", str(_repo_base_dir() / ".lynkco_ql_state.json")))
     state_path = args.state_file or default_state
     state_store = QLStateStore(state_path)
 

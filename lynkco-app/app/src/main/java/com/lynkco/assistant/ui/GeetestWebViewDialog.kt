@@ -12,10 +12,12 @@ import android.webkit.WebViewClient
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -24,7 +26,11 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import com.lynkco.assistant.ui.components.GalleryHairline
 import com.lynkco.assistant.ui.theme.GalleryColors
+import com.lynkco.assistant.ui.theme.GalleryContentMaxWidth
+import com.lynkco.assistant.ui.theme.GallerySpacing
+import com.lynkco.assistant.ui.theme.GalleryType
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -52,6 +58,21 @@ fun GeetestWebViewDialog(
     onDismiss: () -> Unit,
 ) {
     var loading by remember { mutableStateOf(true) }
+    val webViewRef = remember { mutableStateOf<WebView?>(null) }
+
+    // 弹窗关闭时彻底停止加载并销毁 WebView，避免页面与 JS 桥继续占用内存/触发回调
+    DisposableEffect(Unit) {
+        onDispose {
+            webViewRef.value?.let { webView ->
+                webView.stopLoading()
+                webView.removeJavascriptInterface("JSInterface")
+                webView.webViewClient = WebViewClient()
+                webView.loadUrl("about:blank")
+                webView.destroy()
+            }
+            webViewRef.value = null
+        }
+    }
 
     val targetUrl = remember(config) {
         val argsJson = JSONObject().apply {
@@ -72,8 +93,10 @@ fun GeetestWebViewDialog(
     ) {
         Surface(
             modifier = Modifier
+                .widthIn(max = GalleryContentMaxWidth)
                 .fillMaxWidth(0.92f)
-                .height(480.dp),
+                .fillMaxHeight(0.8f)
+                .heightIn(min = 320.dp),
             shape = RoundedCornerShape(20.dp),
             color = GalleryColors.Background,
             border = BorderStroke(1.dp, GalleryColors.Border),
@@ -84,11 +107,11 @@ fun GeetestWebViewDialog(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = 12.dp),
+                        .padding(horizontal = GallerySpacing.s20, vertical = GallerySpacing.s12),
                 ) {
                     Text(
                         text = "安全验证",
-                        style = MaterialTheme.typography.titleMedium,
+                        style = GalleryType.titleM,
                         color = GalleryColors.Ink,
                         modifier = Modifier.align(Alignment.CenterStart),
                     )
@@ -106,6 +129,7 @@ fun GeetestWebViewDialog(
                         modifier = Modifier.fillMaxSize(),
                         factory = { ctx ->
                             WebView(ctx).apply {
+                                webViewRef.value = this
                                 settings.javaScriptEnabled = true
                                 settings.domStorageEnabled = true
                                 settings.cacheMode = WebSettings.LOAD_DEFAULT

@@ -1,6 +1,6 @@
 # 领克 APP 青龙面板 (QingLong) 部署与使用指南
 
-> 对应脚本：[`lynkco_ql.py`](./lynkco_ql.py)（单文件、零强制外部依赖、多账号隔离、双层 Token 续期保活、原生对接青龙 `notify.py`）。
+> 对应脚本：[`lynkco_ql.py`](../scripts/lynkco_ql.py)（单文件、零强制外部依赖、多账号隔离、双层 Token 续期保活、原生对接青龙 `notify.py`）。
 
 ---
 
@@ -22,7 +22,7 @@
 
 ## 1. 功能特性
 
-[`lynkco_ql.py`](./lynkco_ql.py) 专为青龙面板（QingLong v2.10+ / v2.15+ / v2.17+）设计，单次运行即可自动完成以下流程：
+[`lynkco_ql.py`](../scripts/lynkco_ql.py) 专为青龙面板（QingLong v2.10+ / v2.15+ / v2.17+）设计，单次运行即可自动完成以下流程：
 
 1. **每日原生安全签到**：使用原生渠道签名（`X-Ca-Key=203760416`）+ KeyVault 动态场景签名（`SIGN_IN`），遇动态密钥轮转 `40002` 自动重试，失败自动回退旧版接口；今日已签自动幂等跳过。
 2. **分享热爱任务闭环**：自动检测任务完成状态，未完成时从探索文章列表过滤无效动态并随机选文，依次完成 `getShareCode → reporting?type=99 → ShareCount → shareReporting`。
@@ -53,7 +53,7 @@
    - **链接**：`https://github.com/STlxx-lin/lynkco-assistant.git`（国内网络可在前面拼接镜像前缀，如 `https://gh-proxy.org/`）
    - **定时类型**：`crontab`
    - **定时规则**：`0 8 * * *`（每天拉取一次最新脚本）
-   - **白名单**：`lynkco_ql\.py`（只拉取青龙脚本，不把 Android 源码加进任务列表）
+   - **白名单**：`lynkco_ql\.py`（匹配 `scripts/lynkco_ql.py`，只拉取青龙脚本，不把 Android 源码加进任务列表）
    - **文件后缀**：`py`
 3. 保存后点击 **运行**，青龙会自动识别脚本头部声明：
    - 任务名：`领克APP每日任务`
@@ -61,7 +61,7 @@
 
 ### 方式二：单文件手动上传（最简单，免配置拉库）
 
-1. 下载本仓库根目录的 [`lynkco_ql.py`](./lynkco_ql.py)。
+1. 下载本仓库 `scripts/` 目录下的 [`lynkco_ql.py`](../scripts/lynkco_ql.py)。
 2. 进入青龙面板 → **脚本管理** → 点击右上角 **+**（新建或上传文件），将 `lynkco_ql.py` 放到根目录（`/ql/data/scripts/lynkco_ql.py`）。
 3. 进入 **定时任务** → **创建任务**：
    - **名称**：`领克APP每日任务`
@@ -77,9 +77,9 @@
 | 途径 | 操作步骤 | 推荐度 |
 | --- | --- | :---: |
 | **1. Android 客户端一键导出（最省事）** | 在手机安装本仓库的 `lynkco-app` 并用短信验证码登录 → 进入 **设置 → 导出与维护** → 点击 **复制标准 Session JSON**，直接粘贴到青龙环境变量 `LYNKCO_ACCOUNTS` | ⭐⭐⭐⭐⭐ |
-| **2. Python 登录脚本导出** | 运行 `python lynkco_login.py --sms --mobile 138xxxx --code <验证码>` 完成登录，然后运行 `python lynkco_login.py --export-ql` 复制输出 | ⭐⭐⭐⭐ |
-| **3. 无线 ADB 同步导出（已 Root 手机）** | 运行 `python lynkco_collect.py --adb-sync --adb-target 192.168.x.x:5555` 后运行 `python lynkco_collect.py --export-ql` | ⭐⭐⭐⭐ |
-| **4. 抓包 HAR 文件提取** | 使用 mitmproxy/Charles 抓取领克 App 解密流量导出 `.har`，运行 `python har_extract.py capture.har --export-ql` 复制输出 | ⭐⭐⭐ |
+| **2. Python 登录脚本导出** | 运行 `python scripts/lynkco_login.py --sms --mobile 138xxxx --code <验证码>` 完成登录，然后运行 `python scripts/lynkco_login.py --export-ql` 复制输出 | ⭐⭐⭐⭐ |
+| **3. 无线 ADB 同步导出（已 Root 手机）** | 运行 `python scripts/lynkco_collect.py --adb-sync --adb-target 192.168.x.x:5555` 后运行 `python scripts/lynkco_collect.py --export-ql` | ⭐⭐⭐⭐ |
+| **4. 抓包 HAR 文件提取** | 使用 mitmproxy/Charles 抓取领克 App 解密流量导出 `.har`，运行 `python scripts/har_extract.py capture.har --export-ql` 复制输出 | ⭐⭐⭐ |
 
 > **注意**：请确保填入的是 **UAA 会话（形如 `bearerxxxxxxxx-...`）**，不要误填车机 GRIC 的 `eyJ...` JWT。若只填 `uaa_token` 不填 `uaa_refresh_token`，Token 将在约 30 分钟后过期；提供 `uaa_refresh_token` 后可连续自动续期约 30 天，且每次续期都会重置有效期。
 
@@ -231,13 +231,13 @@ LYNKCO_ENABLE_VEHICLE=true
 
 ```bash
 # 1. 离线自检（不发网络请求，验证全部加密/签名/解析/状态保活逻辑）
-python3 lynkco_ql.py --selftest
+python3 scripts/lynkco_ql.py --selftest
 
 # 2. 跳过延迟并以演习模式验证账号是否有效（不产生写操作）
-python3 lynkco_ql.py --no-jitter --dry-run --debug
+python3 scripts/lynkco_ql.py --no-jitter --dry-run --debug
 
 # 3. 使用本地 .lynkco_session.json 测试运行一次
-python3 lynkco_ql.py --accounts-file .lynkco_session.json --no-jitter
+python3 scripts/lynkco_ql.py --accounts-file .lynkco_session.json --no-jitter
 ```
 
 退出码约定：

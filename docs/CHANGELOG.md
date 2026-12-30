@@ -2,6 +2,52 @@
 
 本项目遵循语义化版本号；每次修改 `lynkco-app/app/build.gradle.kts` 中的 `versionName` 并推送至 `main` 时，GitHub Actions 会自动提取本文件中对应版本的详细中文说明并发布到 GitHub Releases。
 
+## [1.3.11] - 2026-12-28
+
+### 🎨 界面与排版
+- **建立排版 token 体系**：新增 `GalleryType`（语义化字号阶梯，每个 token 自带 fontSize + lineHeight + letterSpacing + fontWeight，数值类内置 `tnum` 等宽数字）、`GallerySpacing`（4 栅格间距阶梯）、`GalleryCardPadding` / `GallerySectionGap`；`MaterialTheme.typography` 全部改为映射到这些 token。
+- **消除临时字号覆盖**：移除全站 26 处 `.copy(fontSize = …)`，字号由 19 种收敛为 12 种；修复资产四宫格、车辆遥测、平均油耗等大数字沿用 24sp 行高造成的行高挤压（改为 23/28）。
+- **卡片与列表内边距统一**：18 / 22.dp 统一为 `GalleryCardPadding`，非 4 栅格间距（3 / 5 / 7 / 9 / 13 / 15 / 26 / 44）归一到阶梯。
+- **文本不再被硬裁**：车架号、采集时间、任务副标题、券名、资产标签、设置项取值由单行改为可换行两行；资产四宫格与车辆大字指标新增 `AutoSizeText` 自适应缩放（下限 16sp）；Toast 由 2 行放宽到 3 行。
+- **触控与安全区**：签到日历单元格最小高度 48dp；顶栏 / 底部 dock / 分段控件由固定高度改为最小高度（系统大字号下不再裁字）；看板 Toast 偏移由 dock 高度推导，移除写死的 92dp。
+- **响应式适配**：水平内边距按屏宽分级（compact 20 / medium 24 / expanded 32），正文最大宽度 640dp 并居中，平板与横屏不再把单行拉满整屏；极验弹窗由固定 480dp 改为可用高度的 80%；底部弹窗内容区可滚动并限制最大宽度。
+- **登录页页脚布局修正**：移除滚动容器内无效的 `Spacer(weight)`，页脚改为流式布局。
+
+### 🔧 工程改进
+- 新增 `ui/components/AutoSizeText.kt`（零依赖，按可用宽度逐级缩小字号）。
+- 图标尺寸收敛为 16 / 18 / 20 / 24 四档。
+
+### 🐛 缺陷修复
+- **顶栏刷新不再误签到**：顶栏「刷新数据」改调纯数据刷新 `refreshDashboardData()`，仅重新拉取看板数据；启动与登录后的自动签到保持原逻辑。
+- **漏签判定统一**：月度签到日历与近 7 日签到条共用 `isMissedDate` 判定，仅在当前月最早已签到日期之后标记漏签，不再把首次签到前的空白日期标红。
+- **跨零点与旋转保留状态**：新增 `rememberToday()` 在午夜后自动刷新日期；设置页全部草稿改为 `rememberSaveable`，旋转/进程重建后不丢失，也不再被后台 `session` 更新重置覆盖。
+- **设置页状态提示去重**：设置页消费并清除全局 `statusBanner`，移除与本地 Toast 重复的提示，返回工作台不再弹出旧消息。
+- **更新下载生命周期**：关闭更新弹窗会取消进行中的下载；应用启动时调用 `ApkInstaller.cleanupUpdateCache` 清理遗留更新包。
+- **极验 WebView 销毁**：弹窗关闭时停止加载、移除 JS 桥并 `destroy()`，避免 WebView / JS 桥泄漏。
+- **长任务防阻塞与防重**：JSON 会话文件改到 IO 线程读取；短信倒计时新任务取消旧协程；后台立即签到改用唯一 Work 任务（`ExistingWorkPolicy.KEEP`）防重复排队。
+- **修复底部导航栏撑满整屏**：`DashboardBottomDock` 页签子项移除 `fillMaxSize()`，改为 `heightIn(min = GalleryMinTouchTarget)` 并让药丸 Row 垂直居中；修复 1.3.11 将固定高度改为最小高度后内容区被压缩为空白、导航药丸被拉成长条的问题。
+
+### ✨ 新增功能
+- **外观模式与深色主题**：设置新增「外观模式」子页（跟随系统 / 浅色 / 深色），偏好持久化到加密会话；`GalleryPalette` + `LocalGalleryPalette` 提供完整浅色/深色 token，`GalleryColors` 改为主题化取值，系统栏与夜间窗口背景同步适配。
+- **车辆页信息补全**：展示车身颜色、引擎状态、车内温度、未读/提醒/告警数量、最近刷新时间与 `skuImg` 车辆图片（`NetworkImage` 复用 OkHttp 位图缓存）；GPS 定位支持「打开地图」。
+- **本机测试通知**：设置 → 结果推送新增「发送测试通知」，检查通知权限并验证本机通知通道。
+- **云端运行外链**：云端运行回执保存 `htmlUrl`，云端自动签到页可一键在 GitHub 查看最近一次运行。
+
+### ♿ 界面体验与无障碍
+- **下拉刷新 + 独立刷新状态**：顶栏刷新与下拉刷新统一走纯数据刷新 `isRefreshing`，不再触发签到或闪出全屏加载；初始加载仍使用 `isLoading`。
+- **错误重试与空态操作**：`GalleryInlineAlert` 支持「重试」操作（看板刷新、检查更新）；今日无数据空态新增「立即刷新」。
+- **可访问性**：底部导航/分段控件使用 `selectable(role = Role.Tab)` 与 `selectableGroup`，开关使用 `toggleable`，日历漏签格、任务操作、定时入口等补充 Role/语义与 48dp 触控区；新增共享 `GalleryVisibilityToggle` 替换 3 处显隐切换；紧凑按钮/图标按钮触控区统一到 48dp。
+
+### ⚡ 结构与性能
+- **拆分更新状态**：`UpdateUiState` 独立 `StateFlow`，下载进度（≤100ms 采样）只驱动更新弹窗/关于页，不再触发 Dashboard/Login 整屏重组；`resetToLogin` 不再手工搬运更新字段。
+- **稳定性标注**：`MainUiState` / `UpdateUiState` 及核心数据模型加 `@Immutable`。
+- **组件复用与清理**：抽取 `NetworkImage`、`GalleryVisibilityToggle`；删除无调用者的 `updateAutoSignSettings` / `saveGitHubConfig` / `GitHubConfigDraft`。
+
+### 🔧 文档与 CI
+- README 对齐今日刷新、车辆字段与设置草稿行为；CI Release 流程增加 `lintDebug`，并强制要求签名密钥（缺失时失败，不再用 debug 签名发布正式包）；清理会被打进 APK 的 `assets/github_template/__pycache__` 并在 preBuild 自动清理。
+
+---
+
 ## [1.3.10] - 2026-12-18
 
 ### ✨ 新增功能

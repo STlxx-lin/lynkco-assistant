@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate detailed Chinese GitHub Release notes from CHANGELOG.md + git history."""
+"""Generate detailed Chinese GitHub Release notes from docs/CHANGELOG.md + git history."""
 
 from __future__ import annotations
 
@@ -92,9 +92,9 @@ def classify_module(path: str) -> str:
         return "Android 客户端"
     if p.startswith(".github/"):
         return "自动化构建 CI"
-    if p.endswith(".py"):
+    if p.startswith("scripts/") or p.endswith(".py"):
         return "Python CLI 工具"
-    if p.endswith(".md"):
+    if p.startswith("docs/") or p.endswith(".md"):
         return "项目文档"
     return "其他配置"
 
@@ -184,7 +184,7 @@ def build_release_notes(
     repo: str,
     prev_tag: str = "",
     head_ref: str = "HEAD",
-    changelog_path: pathlib.Path = pathlib.Path("CHANGELOG.md"),
+    changelog_path: pathlib.Path = pathlib.Path("docs/CHANGELOG.md"),
 ) -> str:
     if not prev_tag:
         prev_tag = find_previous_tag(tag)
@@ -248,7 +248,7 @@ def main() -> int:
     parser.add_argument("--repo", default=os.environ.get("GITHUB_REPOSITORY", "STlxx-lin/lynkco-assistant"))
     parser.add_argument("--prev-tag", default="")
     parser.add_argument("--head-ref", default="HEAD")
-    parser.add_argument("--changelog", default="CHANGELOG.md")
+    parser.add_argument("--changelog", default="docs/CHANGELOG.md")
     parser.add_argument("--output", default="dist/RELEASE_NOTES.md")
     args = parser.parse_args()
 

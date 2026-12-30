@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
@@ -102,6 +103,7 @@ class AutoSignWorker(
 
     companion object {
         private const val UNIQUE_PERIODIC_NAME = "lynkco_daily_auto_sign"
+        private const val UNIQUE_IMMEDIATE_NAME = "lynkco_daily_auto_sign_now"
 
         fun schedule(context: Context, enabled: Boolean, hour: Int, minute: Int) {
             val wm = WorkManager.getInstance(context)
@@ -143,7 +145,12 @@ class AutoSignWorker(
             val req = OneTimeWorkRequestBuilder<AutoSignWorker>()
                 .setConstraints(constraints)
                 .build()
-            WorkManager.getInstance(context).enqueue(req)
+            // 唯一任务：已有排队/运行中的立即签到时不重复叠加
+            WorkManager.getInstance(context).enqueueUniqueWork(
+                UNIQUE_IMMEDIATE_NAME,
+                ExistingWorkPolicy.KEEP,
+                req,
+            )
         }
     }
 }

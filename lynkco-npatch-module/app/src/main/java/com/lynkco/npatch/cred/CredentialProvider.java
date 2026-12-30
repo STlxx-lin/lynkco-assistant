@@ -35,6 +35,30 @@ public class CredentialProvider extends ContentProvider {
                 out.putString("guard_script", CredStore.getGuardScript(getContext()));
                 out.putBoolean("capture_requests_enabled",
                         CredStore.isRequestCaptureEnabled(getContext()));
+                out.putLong("inject_version", CredStore.getInjectUpdatedAt(getContext()));
+                out.putBoolean("ok", true);
+                break;
+            }
+            case "get_inject": {
+                out.putString("json", CredStore.getInjectSessionJson(getContext()));
+                out.putLong("updated_at", CredStore.getInjectUpdatedAt(getContext()));
+                out.putBoolean("ok", true);
+                break;
+            }
+            case "get_user_data": {
+                out.putString("json", CredStore.getUserDataJson(getContext()));
+                out.putBoolean("ok", true);
+                break;
+            }
+            case "put_user_data": {
+                String json = extras != null ? extras.getString("json") : arg;
+                CredStore.setUserDataJson(getContext(), json);
+                out.putBoolean("ok", true);
+                break;
+            }
+            case "report_inject_status": {
+                String json = extras != null ? extras.getString("json") : arg;
+                CredStore.setInjectStatus(getContext(), json);
                 out.putBoolean("ok", true);
                 break;
             }

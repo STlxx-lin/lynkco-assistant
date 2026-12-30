@@ -34,7 +34,10 @@ import com.lynkco.assistant.ui.components.GalleryInlineAlert
 import com.lynkco.assistant.ui.components.GalleryPill
 import com.lynkco.assistant.ui.components.GallerySurface
 import com.lynkco.assistant.ui.components.PillTone
+import com.lynkco.assistant.ui.theme.GalleryCardPadding
 import com.lynkco.assistant.ui.theme.GalleryColors
+import com.lynkco.assistant.ui.theme.GallerySpacing
+import com.lynkco.assistant.ui.theme.GalleryType
 import com.lynkco.assistant.ui.theme.tnum
 import java.io.File
 
@@ -74,7 +77,7 @@ fun AppUpdateSheet(
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(GallerySpacing.s8),
         ) {
             GalleryPill(text = "v${BuildConfig.VERSION_NAME} → ${release.tagName}", tone = PillTone.ACCENT)
             if (release.apkSizeBytes > 0L) {
@@ -93,11 +96,11 @@ fun AppUpdateSheet(
                         .fillMaxWidth()
                         .heightIn(max = 260.dp)
                         .verticalScroll(rememberScrollState())
-                        .padding(14.dp),
+                        .padding(GalleryCardPadding),
                 ) {
                     Text(
                         text = displayNotes,
-                        style = MaterialTheme.typography.bodySmall.copy(lineHeight = 20.sp),
+                        style = GalleryType.bodyS.copy(lineHeight = 20.sp),
                         color = GalleryColors.Ink,
                     )
                 }
@@ -105,7 +108,7 @@ fun AppUpdateSheet(
         }
 
         if (isDownloading) {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(GallerySpacing.s6)) {
                 val effectiveTotal = if (totalBytes > 0L) totalBytes else release.apkSizeBytes
                 if (effectiveTotal > 0L) {
                     val progress = (downloadedBytes.toFloat() / effectiveTotal.toFloat()).coerceIn(0f, 1f)
@@ -116,13 +119,13 @@ fun AppUpdateSheet(
                     ) {
                         Text(
                             text = "正在下载 ${release.apkName}",
-                            style = MaterialTheme.typography.labelMedium,
+                            style = GalleryType.labelM,
                             color = GalleryColors.InkSecondary,
                             modifier = Modifier.weight(1f),
                         )
                         Text(
                             text = "$pct% · ${formatBytes(downloadedBytes)} / ${formatBytes(effectiveTotal)}",
-                            style = MaterialTheme.typography.labelMedium.tnum(),
+                            style = GalleryType.labelM.tnum(),
                             color = GalleryColors.Ink,
                         )
                     }
@@ -138,7 +141,7 @@ fun AppUpdateSheet(
                 } else {
                     Text(
                         text = "正在下载 ${formatBytes(downloadedBytes)}...",
-                        style = MaterialTheme.typography.labelMedium.tnum(),
+                        style = GalleryType.labelM.tnum(),
                         color = GalleryColors.InkSecondary,
                     )
                     LinearProgressIndicator(
@@ -158,7 +161,7 @@ fun AppUpdateSheet(
         } else if (!statusBanner.isNullOrBlank() && !isDownloading) {
             Text(
                 text = statusBanner,
-                style = MaterialTheme.typography.bodySmall,
+                style = GalleryType.bodyS,
                 color = GalleryColors.InkSecondary,
             )
         }
@@ -170,7 +173,7 @@ fun AppUpdateSheet(
         ) {
             Text(
                 text = "浏览器打开 Release 页",
-                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
+                style = GalleryType.labelM.copy(fontWeight = FontWeight.Medium),
                 color = GalleryColors.InkSecondary,
                 modifier = Modifier
                     .clip(RoundedCornerShape(8.dp))
@@ -184,7 +187,7 @@ fun AppUpdateSheet(
             if (!isDownloading) {
                 Text(
                     text = "忽略此版本",
-                    style = MaterialTheme.typography.labelMedium,
+                    style = GalleryType.labelM,
                     color = GalleryColors.InkTertiary,
                     modifier = Modifier
                         .clip(RoundedCornerShape(8.dp))

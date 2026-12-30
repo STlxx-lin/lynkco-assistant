@@ -1,5 +1,10 @@
 package com.lynkco.assistant.ui
 
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.widget.Toast
+
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -18,16 +23,19 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -43,6 +51,8 @@ import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
@@ -59,6 +69,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontFamily
@@ -76,12 +90,14 @@ import com.lynkco.assistant.data.LynkCoSession
 import com.lynkco.assistant.data.SignAttemptLog
 import com.lynkco.assistant.data.VehicleInfo
 import com.lynkco.assistant.data.VehicleStatus
+import com.lynkco.assistant.ui.components.AutoSizeText
 import com.lynkco.assistant.ui.components.ButtonVariant
 import com.lynkco.assistant.ui.components.GalleryBottomSheet
 import com.lynkco.assistant.ui.components.GalleryButton
 import com.lynkco.assistant.ui.components.GalleryHairline
 import com.lynkco.assistant.ui.components.GalleryIconButton
 import com.lynkco.assistant.ui.components.GalleryInlineAlert
+import com.lynkco.assistant.ui.components.NetworkImage
 import com.lynkco.assistant.ui.components.GalleryPill
 import com.lynkco.assistant.ui.components.GallerySectionHeader
 import com.lynkco.assistant.ui.components.GallerySurface
@@ -89,16 +105,25 @@ import com.lynkco.assistant.ui.components.GalleryTextField
 import com.lynkco.assistant.ui.components.GalleryToastHost
 import com.lynkco.assistant.ui.components.PillTone
 import com.lynkco.assistant.ui.components.UserAvatar
+import com.lynkco.assistant.ui.theme.GalleryCardPadding
 import com.lynkco.assistant.ui.theme.GalleryColors
-import com.lynkco.assistant.ui.theme.GalleryHorizontalPadding
+import com.lynkco.assistant.ui.theme.GalleryContentMaxWidth
+import com.lynkco.assistant.ui.theme.GalleryMinTouchTarget
+import com.lynkco.assistant.ui.theme.GallerySectionGap
+import com.lynkco.assistant.ui.theme.GallerySpacing
+import com.lynkco.assistant.ui.theme.GalleryType
 import com.lynkco.assistant.ui.theme.RamsEasing
+import com.lynkco.assistant.ui.theme.rememberGalleryHorizontalPadding
 import com.lynkco.assistant.ui.theme.tnum
 import java.time.DayOfWeek
 import java.time.Instant
+import java.time.Duration
 import java.time.LocalDate
+import java.time.LocalDateTime
 import java.time.YearMonth
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import kotlinx.coroutines.delay
 
 private enum class DashboardTab(val label: String, val icon: ImageVector) {
     TODAY("今日", Icons.Rounded.CheckCircleOutline),
@@ -107,6 +132,16 @@ private enum class DashboardTab(val label: String, val icon: ImageVector) {
     RECORDS("记录", Icons.Rounded.History),
 }
 
+/** 顶栏最小高度（大字号下可自然撑高，不再裁字）。 */
+private val DashboardTopBarHeight = 60.dp
+
+/** 底部 dock 药丸高度。 */
+private val DashboardDockBarHeight = 56.dp
+
+/** 底部 dock 上下内边距。 */
+private val DashboardDockVerticalPadding = 10.dp
+
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DashboardScreen(
     state: MainUiState,
@@ -210,13 +245,19 @@ fun DashboardScreen(
         DashboardTab.RECORDS -> recordsScroll
     }
     val topBarElevated = activeScroll.value > 4
+    val horizontalPadding = rememberGalleryHorizontalPadding()
 
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(GalleryColors.Background),
+        contentAlignment = Alignment.TopCenter,
     ) {
-        Column(modifier = Modifier.fillMaxSize()) {
+        Column(
+            modifier = Modifier
+                .widthIn(max = GalleryContentMaxWidth)
+                .fillMaxSize(),
+        ) {
             // Unified minimal topbar
             DashboardTopBar(
                 state = state,
@@ -230,14 +271,21 @@ fun DashboardScreen(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = GalleryHorizontalPadding, vertical = 8.dp),
+                        .padding(horizontal = horizontalPadding, vertical = GallerySpacing.s8),
                 ) {
-                    GalleryInlineAlert(message = err, onDismiss = onDismissError)
+                    GalleryInlineAlert(
+                        message = err,
+                        onDismiss = onDismissError,
+                        actionLabel = "重试",
+                        onAction = onRefresh,
+                    )
                 }
             }
 
-            // Tab content area
-            Box(
+            // Tab content area（支持下拉刷新；只刷新数据，不触发签到）
+            PullToRefreshBox(
+                isRefreshing = state.isRefreshing,
+                onRefresh = onRefresh,
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth(),
@@ -276,6 +324,7 @@ fun DashboardScreen(
                             DashboardTab.TODAY -> TodayTabContent(
                                 state = state,
                                 scrollState = todayScroll,
+                                onRefresh = onRefresh,
                                 onSignNow = onSignNow,
                                 onShareTask = onShareTask,
                                 onOpenCommentSheet = { showCommentSheet = true },
@@ -319,7 +368,11 @@ fun DashboardScreen(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .navigationBarsPadding()
-                .padding(bottom = 92.dp),
+                .padding(
+                    bottom = DashboardDockBarHeight +
+                        DashboardDockVerticalPadding * 2 +
+                        GallerySpacing.s16,
+                ),
         )
     }
 }
@@ -333,6 +386,7 @@ private fun DashboardTopBar(
 ) {
     val profile = state.dashboard?.profile
     val displayName = profile?.displayName?.ifBlank { "领克签到助手" } ?: "领克签到助手"
+    val horizontalPadding = rememberGalleryHorizontalPadding()
     val meta = if (profile != null) {
         listOfNotNull(
             profile.levelName.takeIf { it.isNotBlank() },
@@ -351,14 +405,14 @@ private fun DashboardTopBar(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(60.dp)
-                .padding(start = GalleryHorizontalPadding, end = 16.dp),
+                .heightIn(min = DashboardTopBarHeight)
+                .padding(start = horizontalPadding, end = GallerySpacing.s16),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(11.dp),
+                horizontalArrangement = Arrangement.spacedBy(GallerySpacing.s12),
                 modifier = Modifier.weight(1f),
             ) {
                 UserAvatar(
@@ -369,14 +423,14 @@ private fun DashboardTopBar(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = displayName,
-                        style = MaterialTheme.typography.titleSmall.copy(fontSize = 15.5.sp),
+                        style = GalleryType.titleS,
                         color = GalleryColors.Ink,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
                         text = meta,
-                        style = MaterialTheme.typography.labelMedium.tnum(),
+                        style = GalleryType.labelM.tnum(),
                         color = GalleryColors.InkSecondary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -387,8 +441,8 @@ private fun DashboardTopBar(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(2.dp),
             ) {
-                if (state.isLoading) {
-                    Box(modifier = Modifier.size(40.dp), contentAlignment = Alignment.Center) {
+                if (state.isLoading || state.isRefreshing) {
+                    Box(modifier = Modifier.size(48.dp), contentAlignment = Alignment.Center) {
                         CircularProgressIndicator(
                             strokeWidth = 2.dp,
                             color = GalleryColors.Accent,
@@ -420,27 +474,32 @@ private fun DashboardBottomDock(
     selected: DashboardTab,
     onSelect: (DashboardTab) -> Unit,
 ) {
+    val horizontalPadding = rememberGalleryHorizontalPadding()
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(Color(0xF5FFFFFF)),
+            .background(GalleryColors.DockBackground),
     ) {
         GalleryHairline()
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .navigationBarsPadding()
-                .padding(horizontal = GalleryHorizontalPadding, vertical = 10.dp),
+                .padding(
+                    horizontal = horizontalPadding,
+                    vertical = DashboardDockVerticalPadding,
+                ),
         ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(56.dp)
+                    .heightIn(min = DashboardDockBarHeight)
                     .clip(CircleShape)
                     .background(GalleryColors.Surface)
                     .border(1.dp, GalleryColors.Border, CircleShape)
-                    .padding(4.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    .padding(GallerySpacing.s4),
+                horizontalArrangement = Arrangement.spacedBy(GallerySpacing.s4),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
                 DashboardTab.entries.forEach { tab ->
                     val isSelected = tab == selected
@@ -464,7 +523,7 @@ private fun DashboardBottomDock(
                     Column(
                         modifier = Modifier
                             .weight(1f)
-                            .fillMaxSize()
+                            .heightIn(min = GalleryMinTouchTarget)
                             .scale(scale)
                             .clip(CircleShape)
                             .background(bg)
@@ -472,27 +531,31 @@ private fun DashboardBottomDock(
                                 if (isSelected) Modifier.border(1.dp, GalleryColors.Border, CircleShape)
                                 else Modifier,
                             )
-                            .clickable(
+                            .selectable(
+                                selected = isSelected,
                                 interactionSource = interactionSource,
                                 indication = null,
-                            ) { onSelect(tab) },
+                                role = Role.Tab,
+                                onClick = { onSelect(tab) },
+                            ),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center,
                     ) {
                         Icon(
                             imageVector = tab.icon,
-                            contentDescription = tab.label,
+                            contentDescription = null,
                             tint = contentColor,
-                            modifier = Modifier.size(19.dp),
+                            modifier = Modifier.size(20.dp),
                         )
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
                             text = tab.label,
-                            style = MaterialTheme.typography.labelSmall.copy(
+                            style = GalleryType.labelS.copy(
                                 fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
                             ),
                             color = contentColor,
                             maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }
@@ -507,6 +570,7 @@ private fun DashboardBottomDock(
 private fun TodayTabContent(
     state: MainUiState,
     scrollState: androidx.compose.foundation.ScrollState,
+    onRefresh: () -> Unit,
     onSignNow: () -> Unit,
     onShareTask: () -> Unit,
     onOpenCommentSheet: () -> Unit,
@@ -514,7 +578,8 @@ private fun TodayTabContent(
     onOpenTimerSettings: () -> Unit,
 ) {
     val dash = state.dashboard
-    val today = remember { LocalDate.now() }
+    val today = rememberToday()
+    val horizontalPadding = rememberGalleryHorizontalPadding()
     val dateLabel = remember(today) {
         "${today.monthValue} 月 ${today.dayOfMonth} 日 · 周${weekdayZh(today.dayOfWeek)}"
     }
@@ -523,9 +588,9 @@ private fun TodayTabContent(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(scrollState)
-            .padding(horizontal = GalleryHorizontalPadding)
-            .padding(top = 18.dp, bottom = 28.dp),
-        verticalArrangement = Arrangement.spacedBy(28.dp),
+            .padding(horizontal = horizontalPadding)
+            .padding(top = GallerySpacing.s16, bottom = GallerySpacing.s24),
+        verticalArrangement = Arrangement.spacedBy(GallerySpacing.s24),
     ) {
         if (dash != null) {
             val signed = dash.signToday.isSigned
@@ -535,7 +600,7 @@ private fun TodayTabContent(
             }
 
             // Sculptural Focal Point — open directly on pure white
-            Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(GallerySectionGap)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -543,10 +608,7 @@ private fun TodayTabContent(
                 ) {
                     Text(
                         text = dateLabel,
-                        style = MaterialTheme.typography.bodySmall.copy(
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Medium,
-                        ).tnum(),
+                        style = GalleryType.bodyS.copy(fontWeight = FontWeight.Medium).tnum(),
                         color = GalleryColors.InkSecondary,
                     )
                     GalleryPill(
@@ -569,30 +631,30 @@ private fun TodayTabContent(
                             )
                             Text(
                                 text = "天",
-                                style = MaterialTheme.typography.titleMedium.copy(fontSize = 17.sp),
+                                style = GalleryType.titleM,
                                 color = GalleryColors.InkSecondary,
-                                modifier = Modifier.padding(start = 5.dp, bottom = 7.dp),
+                                modifier = Modifier.padding(start = GallerySpacing.s4, bottom = GallerySpacing.s8),
                             )
                         }
-                        Spacer(modifier = Modifier.height(6.dp))
+                        Spacer(modifier = Modifier.height(GallerySpacing.s6))
                         Text(
                             text = "连续签到 · 补签卡 ${dash.continueInfo.signCardNumber} 张",
-                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp).tnum(),
+                            style = GalleryType.bodyS.tnum(),
                             color = GalleryColors.InkSecondary,
                         )
                     }
                     Column(
                         horizontalAlignment = Alignment.End,
-                        modifier = Modifier.padding(bottom = 3.dp),
+                        modifier = Modifier.padding(bottom = GallerySpacing.s4),
                     ) {
                         Text(
                             text = "$monthSignedCount 天",
-                            style = MaterialTheme.typography.titleLarge.copy(fontSize = 19.sp).tnum(),
+                            style = GalleryType.numM,
                             color = GalleryColors.Ink,
                         )
                         Text(
                             text = "本月已签",
-                            style = MaterialTheme.typography.bodySmall,
+                            style = GalleryType.bodyS,
                             color = GalleryColors.InkSecondary,
                         )
                     }
@@ -627,10 +689,13 @@ private fun TodayTabContent(
                         style = MaterialTheme.typography.bodySmall.tnum(),
                         color = GalleryColors.InkSecondary,
                         modifier = Modifier
+                            .defaultMinSize(minHeight = GalleryMinTouchTarget)
                             .clip(RoundedCornerShape(8.dp))
                             .clickable(
                                 interactionSource = remember { MutableInteractionSource() },
                                 indication = null,
+                                role = Role.Button,
+                                onClickLabel = "打开定时策略",
                                 onClick = onOpenTimerSettings,
                             )
                             .padding(horizontal = 10.dp, vertical = 4.dp),
@@ -651,9 +716,19 @@ private fun TodayTabContent(
             )
         } else {
             GallerySurface {
-                Column(modifier = Modifier.padding(22.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("暂无签到数据", style = MaterialTheme.typography.titleSmall, color = GalleryColors.Ink)
-                    Text("点击右上角刷新按钮重新同步账号信息。", style = MaterialTheme.typography.bodySmall, color = GalleryColors.InkSecondary)
+                Column(
+                    modifier = Modifier.padding(GallerySpacing.s24),
+                    verticalArrangement = Arrangement.spacedBy(GallerySpacing.s8),
+                ) {
+                    Text("暂无签到数据", style = GalleryType.titleS, color = GalleryColors.Ink)
+                    Text("点击刷新或下拉重新同步账号信息。", style = GalleryType.bodyS, color = GalleryColors.InkSecondary)
+                    GalleryButton(
+                        text = "立即刷新",
+                        onClick = onRefresh,
+                        variant = ButtonVariant.SURFACE,
+                        compact = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
                 }
             }
         }
@@ -667,6 +742,9 @@ private fun WeekRollingStrip(
     signedToday: Boolean,
 ) {
     val days = remember(today) { (6L downTo 0L).map { today.minusDays(it) } }
+    val earliestSigned = remember(today, monthCalendar, signedToday) {
+        earliestSignedDate(monthCalendar, today, signedToday)
+    }
     Column(modifier = Modifier.fillMaxWidth()) {
         GalleryHairline()
         Row(
@@ -678,12 +756,12 @@ private fun WeekRollingStrip(
             days.forEach { d ->
                 val isToday = d == today
                 val signed = if (isToday) signedToday else (monthCalendar[d.toString()] == 1)
-                val missed = !signed && !isToday && d.month == today.month
+                val missed = isMissedDate(d, today, monthCalendar, earliestSigned)
                 val dotColor = when {
                     signed -> GalleryColors.Ok
                     isToday -> GalleryColors.Accent
                     missed -> GalleryColors.Danger
-                    else -> Color(0x24111113)
+                    else -> GalleryColors.BorderStrong
                 }
                 Column(
                     modifier = Modifier
@@ -696,13 +774,12 @@ private fun WeekRollingStrip(
                 ) {
                     Text(
                         text = weekdayZh(d.dayOfWeek),
-                        style = MaterialTheme.typography.labelSmall,
+                        style = GalleryType.labelS,
                         color = GalleryColors.InkSecondary,
                     )
                     Text(
                         text = d.dayOfMonth.toString(),
-                        style = MaterialTheme.typography.bodySmall.copy(
-                            fontSize = 13.sp,
+                        style = GalleryType.bodyS.copy(
                             fontWeight = if (isToday) FontWeight.Bold else FontWeight.Medium,
                         ).tnum(),
                         color = if (isToday && !signed) GalleryColors.Accent else GalleryColors.Ink,
@@ -746,7 +823,7 @@ private fun TodayTasksSection(
         dailyTasks.filter { it.taskId !in coreIds }
     }
 
-    val todayStr = remember { LocalDate.now().toString() }
+    val todayStr = rememberToday().toString()
     val signDone = dash.signToday.isSigned || (signTask?.isDone == true)
     val shareDone = shareTask?.isDone == true
     val commentFeaturedDone = commentTask?.isDone == true
@@ -868,29 +945,29 @@ private fun TaskActionRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 18.dp, vertical = 14.dp),
+            .padding(horizontal = GalleryCardPadding, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(GallerySpacing.s12),
     ) {
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = title,
-                style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
+                style = GalleryType.bodyL.copy(fontWeight = FontWeight.Medium),
                 color = if (done) GalleryColors.InkSecondary else GalleryColors.Ink,
             )
             Spacer(modifier = Modifier.height(2.dp))
             Text(
                 text = meta,
-                style = MaterialTheme.typography.bodySmall.tnum(),
+                style = GalleryType.bodyS.tnum(),
                 color = GalleryColors.InkSecondary,
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
         }
         if (done) {
             Text(
                 text = "已完成",
-                style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp, fontWeight = FontWeight.Medium),
+                style = GalleryType.bodyS.copy(fontWeight = FontWeight.Medium),
                 color = GalleryColors.InkSecondary,
             )
         } else {
@@ -907,17 +984,19 @@ private fun TaskActionRow(
                     .clip(CircleShape)
                     .background(if (pressed) GalleryColors.SurfacePressed else GalleryColors.Background)
                     .border(1.dp, GalleryColors.Border, CircleShape)
+                    .defaultMinSize(minHeight = GalleryMinTouchTarget)
                     .clickable(
                         interactionSource = interactionSource,
                         indication = null,
                         enabled = !busy,
+                        role = Role.Button,
                         onClick = onAction,
                     )
                     .padding(horizontal = 14.dp, vertical = 7.dp),
             ) {
                 Text(
                     text = if (busy) "处理中" else actionLabel,
-                    style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp),
+                    style = GalleryType.bodyS.copy(fontWeight = FontWeight.SemiBold),
                     color = if (busy) GalleryColors.InkSecondary else GalleryColors.Ink,
                 )
             }
@@ -930,14 +1009,14 @@ private fun ExtraTaskRow(task: AccountTaskItem) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 18.dp, vertical = 13.dp),
+            .padding(horizontal = GalleryCardPadding, vertical = 13.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(GallerySpacing.s12),
     ) {
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = task.taskName,
-                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                style = GalleryType.bodyM.copy(fontWeight = FontWeight.Medium),
                 color = if (task.isDone) GalleryColors.InkSecondary else GalleryColors.Ink,
             )
             val detail = listOfNotNull(
@@ -971,36 +1050,48 @@ private fun VehicleTabContent(
     scrollState: androidx.compose.foundation.ScrollState,
 ) {
     val dash = state.dashboard
+    val horizontalPadding = rememberGalleryHorizontalPadding()
     Column(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(scrollState)
-            .padding(horizontal = GalleryHorizontalPadding)
-            .padding(top = 18.dp, bottom = 28.dp),
-        verticalArrangement = Arrangement.spacedBy(24.dp),
+            .padding(horizontal = horizontalPadding)
+            .padding(top = GallerySpacing.s16, bottom = GallerySpacing.s24),
+        verticalArrangement = Arrangement.spacedBy(GallerySpacing.s24),
     ) {
         if (dash != null && dash.vehicles.isNotEmpty()) {
             dash.vehicles.forEach { (veh, st) ->
-                VehicleGalleryUnit(veh = veh, st = st, session = state.session)
+                VehicleGalleryUnit(
+                    veh = veh,
+                    st = st,
+                    session = state.session,
+                    refreshedAt = dash?.refreshedAt.orEmpty(),
+                )
             }
         } else if (!dash?.gricError.isNullOrBlank()) {
             GallerySurface {
-                Column(modifier = Modifier.padding(22.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("车况采集提示", style = MaterialTheme.typography.titleMedium, color = GalleryColors.Ink)
+                Column(
+                    modifier = Modifier.padding(GallerySpacing.s24),
+                    verticalArrangement = Arrangement.spacedBy(GallerySpacing.s8),
+                ) {
+                    Text("车况采集提示", style = GalleryType.titleM, color = GalleryColors.Ink)
                     Text(
                         text = dash?.gricError.orEmpty(),
-                        style = MaterialTheme.typography.bodyMedium,
+                        style = GalleryType.bodyM,
                         color = GalleryColors.InkSecondary,
                     )
                 }
             }
         } else {
             GallerySurface {
-                Column(modifier = Modifier.padding(22.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("暂无绑定车辆", style = MaterialTheme.typography.titleSmall, color = GalleryColors.Ink)
+                Column(
+                    modifier = Modifier.padding(GallerySpacing.s24),
+                    verticalArrangement = Arrangement.spacedBy(GallerySpacing.s8),
+                ) {
+                    Text("暂无绑定车辆", style = GalleryType.titleS, color = GalleryColors.Ink)
                     Text(
                         text = "登录认证车主账号并刷新后，将在此展示实时车况与遥测数据。",
-                        style = MaterialTheme.typography.bodySmall,
+                        style = GalleryType.bodyS,
                         color = GalleryColors.InkSecondary,
                     )
                 }
@@ -1014,19 +1105,21 @@ private fun VehicleGalleryUnit(
     veh: VehicleInfo,
     st: VehicleStatus?,
     session: LynkCoSession,
+    refreshedAt: String = "",
 ) {
+    val context = LocalContext.current
     val title = veh.nickName.ifBlank { veh.modelName.ifBlank { veh.seriesName } }
     val subtitle = listOfNotNull(
         veh.seriesName.takeIf { it.isNotBlank() },
         veh.plateNo.takeIf { it.isNotBlank() },
     ).joinToString(" · ")
 
-    Column(verticalArrangement = Arrangement.spacedBy(24.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(GallerySpacing.s24)) {
         // Sculptural pure-white gallery Vehicle Hero Surface
         GallerySurface {
             Column(
-                modifier = Modifier.padding(horizontal = 22.dp, vertical = 22.dp),
-                verticalArrangement = Arrangement.spacedBy(20.dp),
+                modifier = Modifier.padding(GalleryCardPadding),
+                verticalArrangement = Arrangement.spacedBy(GallerySectionGap),
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -1036,14 +1129,14 @@ private fun VehicleGalleryUnit(
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = title,
-                            style = MaterialTheme.typography.titleLarge,
+                            style = GalleryType.titleL,
                             color = GalleryColors.Ink,
                         )
                         if (subtitle.isNotBlank()) {
-                            Spacer(modifier = Modifier.height(3.dp))
+                            Spacer(modifier = Modifier.height(GallerySpacing.s4))
                             Text(
                                 text = subtitle,
-                                style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp),
+                                style = GalleryType.bodyS,
                                 color = GalleryColors.InkSecondary,
                             )
                         }
@@ -1056,6 +1149,18 @@ private fun VehicleGalleryUnit(
                     }
                 }
 
+                if (veh.skuImg.isNotBlank()) {
+                    NetworkImage(
+                        url = veh.skuImg,
+                        contentDescription = "${title}车辆图片",
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(150.dp)
+                            .clip(RoundedCornerShape(14.dp)),
+                        fallback = {},
+                    )
+                }
+
                 if (st != null) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -1065,45 +1170,48 @@ private fun VehicleGalleryUnit(
                         Column {
                             Text(
                                 text = "剩余续航",
-                                style = MaterialTheme.typography.labelMedium,
+                                style = GalleryType.labelM,
                                 color = GalleryColors.InkSecondary,
                             )
-                            Spacer(modifier = Modifier.height(4.dp))
+                            Spacer(modifier = Modifier.height(GallerySpacing.s4))
                             Row(verticalAlignment = Alignment.Bottom) {
-                                Text(
+                                AutoSizeText(
                                     text = st.distanceToEmptyKm.ifBlank { "--" },
-                                    style = MaterialTheme.typography.displayMedium,
+                                    style = GalleryType.hero,
                                     color = GalleryColors.Ink,
+                                    minFontSize = 28.sp,
+                                    modifier = Modifier.weight(1f, fill = false),
                                 )
                                 Text(
                                     text = "km",
-                                    style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
+                                    style = GalleryType.bodyL.copy(fontWeight = FontWeight.Medium),
                                     color = GalleryColors.InkSecondary,
-                                    modifier = Modifier.padding(start = 4.dp, bottom = 7.dp),
+                                    modifier = Modifier.padding(start = GallerySpacing.s4, bottom = GallerySpacing.s8),
                                 )
                             }
                         }
                         Column(
                             horizontalAlignment = Alignment.End,
-                            modifier = Modifier.padding(bottom = 5.dp),
+                            modifier = Modifier.padding(bottom = GallerySpacing.s4),
                         ) {
                             Text(
                                 text = "平均油耗",
-                                style = MaterialTheme.typography.labelMedium,
+                                style = GalleryType.labelM,
                                 color = GalleryColors.InkSecondary,
                             )
-                            Spacer(modifier = Modifier.height(3.dp))
+                            Spacer(modifier = Modifier.height(GallerySpacing.s4))
                             Row(verticalAlignment = Alignment.Bottom) {
-                                Text(
+                                AutoSizeText(
                                     text = st.aveFuelConsumption.ifBlank { "--" },
-                                    style = MaterialTheme.typography.titleLarge.copy(fontSize = 23.sp).tnum(),
+                                    style = GalleryType.numL,
                                     color = GalleryColors.Ink,
+                                    modifier = Modifier.weight(1f, fill = false),
                                 )
                                 Text(
                                     text = "L",
-                                    style = MaterialTheme.typography.bodySmall,
+                                    style = GalleryType.bodyS,
                                     color = GalleryColors.InkSecondary,
-                                    modifier = Modifier.padding(start = 3.dp, bottom = 2.dp),
+                                    modifier = Modifier.padding(start = GallerySpacing.s4, bottom = 2.dp),
                                 )
                             }
                         }
@@ -1112,30 +1220,30 @@ private fun VehicleGalleryUnit(
                     // Linear fuel bar
                     val fuelInt = st.fuelLevelPct.toDoubleOrNull()?.toInt()?.coerceIn(0, 100)
                     val lowFuel = fuelInt != null && fuelInt <= 20
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(GallerySpacing.s8)) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
-                            Text("燃油液位", style = MaterialTheme.typography.bodySmall, color = GalleryColors.InkSecondary)
+                            Text("燃油液位", style = GalleryType.bodyS, color = GalleryColors.InkSecondary)
                             Text(
                                 text = if (fuelInt != null) "$fuelInt%" else "${st.fuelLevelPct}%",
-                                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold).tnum(),
+                                style = GalleryType.bodyS.copy(fontWeight = FontWeight.SemiBold).tnum(),
                                 color = GalleryColors.Ink,
                             )
                         }
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(5.dp)
+                                .height(6.dp)
                                 .clip(CircleShape)
-                                .background(Color(0x17111113)),
+                                .background(GalleryColors.Track),
                         ) {
                             val ratio = ((fuelInt ?: 0) / 100f).coerceIn(0f, 1f)
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth(ratio)
-                                    .height(5.dp)
+                                    .height(6.dp)
                                     .clip(CircleShape)
                                     .background(if (lowFuel) GalleryColors.Accent else GalleryColors.Ink),
                             )
@@ -1143,7 +1251,7 @@ private fun VehicleGalleryUnit(
                         if (lowFuel) {
                             Text(
                                 text = "油量偏低，建议顺路补能",
-                                style = MaterialTheme.typography.labelMedium,
+                                style = GalleryType.labelM,
                                 color = GalleryColors.Accent,
                             )
                         }
@@ -1151,12 +1259,24 @@ private fun VehicleGalleryUnit(
 
                     GalleryHairline()
 
-                    // 2x2 hairline key-value specs (no nested cards)
-                    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    // 车辆规格（车身颜色 / 车内温度 / 引擎状态 / 门锁与手刹 / 采集时间 / VIN）
+                    Column(verticalArrangement = Arrangement.spacedBy(GallerySpacing.s12)) {
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(GallerySpacing.s12)) {
                             SpecCell(
-                                label = "车门",
-                                value = if (st.doorLockAllClosed) "全车已锁" else "未完全落锁",
+                                label = "车身颜色",
+                                value = veh.colorName.ifBlank { "—" },
+                                modifier = Modifier.weight(1f),
+                            )
+                            SpecCell(
+                                label = "车内温度",
+                                value = formatInteriorTemp(st.interiorTemp),
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(GallerySpacing.s12)) {
+                            SpecCell(
+                                label = "引擎状态",
+                                value = formatEngineStatus(st.engineStatus),
                                 modifier = Modifier.weight(1f),
                             )
                             SpecCell(
@@ -1165,12 +1285,19 @@ private fun VehicleGalleryUnit(
                                 modifier = Modifier.weight(1f),
                             )
                         }
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(GallerySpacing.s12)) {
+                            SpecCell(
+                                label = "车门",
+                                value = if (st.doorLockAllClosed) "全车已锁" else "未完全落锁",
+                                modifier = Modifier.weight(1f),
+                            )
                             SpecCell(
                                 label = "采集时间",
                                 value = formatShortTime(st.updateTimeMs),
                                 modifier = Modifier.weight(1f),
                             )
+                        }
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(GallerySpacing.s12)) {
                             SpecCell(
                                 label = "车架号",
                                 value = veh.vin,
@@ -1182,7 +1309,7 @@ private fun VehicleGalleryUnit(
                 } else {
                     Text(
                         text = "VIN ${veh.vin} · 暂未获取到实时车况数据",
-                        style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                        style = GalleryType.bodyS.copy(fontFamily = FontFamily.Monospace),
                         color = GalleryColors.InkSecondary,
                     )
                 }
@@ -1194,16 +1321,16 @@ private fun VehicleGalleryUnit(
             Column {
                 GallerySectionHeader(
                     title = "车辆遥测",
-                    trailing = "未读消息 ${st.totalUnread} · 告警 ${st.alarmsUnread}",
+                    trailing = "未读 ${st.totalUnread} · 提醒 ${st.remindsUnread} · 告警 ${st.alarmsUnread}",
                 )
                 GallerySurface {
                     Column(
-                        modifier = Modifier.padding(horizontal = 22.dp, vertical = 20.dp),
-                        verticalArrangement = Arrangement.spacedBy(16.dp),
+                        modifier = Modifier.padding(GalleryCardPadding),
+                        verticalArrangement = Arrangement.spacedBy(GallerySpacing.s16),
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(14.dp),
+                            horizontalArrangement = Arrangement.spacedBy(GallerySpacing.s12),
                         ) {
                             TelemetryBigMetric(
                                 label = "总里程",
@@ -1221,15 +1348,15 @@ private fun VehicleGalleryUnit(
 
                         GalleryHairline()
 
-                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(GallerySpacing.s12)) {
                             Text(
                                 text = "四轮胎压（kPa）",
-                                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                                style = GalleryType.bodyS.copy(fontWeight = FontWeight.Medium),
                                 color = GalleryColors.Ink,
                             )
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(20.dp),
+                                horizontalArrangement = Arrangement.spacedBy(GallerySectionGap),
                             ) {
                                 TpmsItem("左前", st.tyreDriver, Modifier.weight(1f))
                                 TpmsItem("右前", st.tyrePassenger, Modifier.weight(1f))
@@ -1237,7 +1364,7 @@ private fun VehicleGalleryUnit(
                             GalleryHairline()
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(20.dp),
+                                horizontalArrangement = Arrangement.spacedBy(GallerySectionGap),
                             ) {
                                 TpmsItem("左后", st.tyreDriverRear, Modifier.weight(1f))
                                 TpmsItem("右后", st.tyrePassengerRear, Modifier.weight(1f))
@@ -1246,20 +1373,48 @@ private fun VehicleGalleryUnit(
 
                         val hasCoord = st.latitude != null && st.longitude != null
                         val hasExpire = session.gricExpireAt > 0L
-                        if (hasCoord || hasExpire) {
+                        if (hasCoord || hasExpire || refreshedAt.isNotBlank()) {
                             GalleryHairline()
-                            Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                            Column(verticalArrangement = Arrangement.spacedBy(GallerySpacing.s4)) {
                                 if (hasCoord) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Text(
+                                            text = "车辆定位：%.4f, %.4f".format(st.latitude, st.longitude),
+                                            style = GalleryType.bodyS.tnum(),
+                                            color = GalleryColors.InkSecondary,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                        Box(
+                                            modifier = Modifier
+                                                .defaultMinSize(minWidth = 48.dp, minHeight = GalleryMinTouchTarget)
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .clickable(role = Role.Button, onClickLabel = "打开地图") {
+                                                    openMapIntent(context, st.latitude, st.longitude)
+                                                },
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            Text(
+                                                text = "打开地图",
+                                                style = GalleryType.labelM.copy(fontWeight = FontWeight.SemiBold),
+                                                color = GalleryColors.Accent,
+                                            )
+                                        }
+                                    }
+                                }
+                                if (refreshedAt.isNotBlank()) {
                                     Text(
-                                        text = "车辆定位：%.4f, %.4f".format(st.latitude, st.longitude),
-                                        style = MaterialTheme.typography.bodySmall.tnum(),
+                                        text = "最近刷新：$refreshedAt",
+                                        style = GalleryType.bodyS.tnum(),
                                         color = GalleryColors.InkSecondary,
                                     )
                                 }
                                 if (hasExpire) {
                                     Text(
                                         text = "车联网令牌有效期至 ${formatFullDateTime(session.gricExpireAt)}",
-                                        style = MaterialTheme.typography.bodySmall.tnum(),
+                                        style = GalleryType.bodyS.tnum(),
                                         color = GalleryColors.InkSecondary,
                                     )
                                 }
@@ -1282,19 +1437,18 @@ private fun SpecCell(
     Column(modifier = modifier) {
         Text(
             text = label,
-            style = MaterialTheme.typography.labelMedium,
+            style = GalleryType.labelM,
             color = GalleryColors.InkSecondary,
         )
-        Spacer(modifier = Modifier.height(3.dp))
+        Spacer(modifier = Modifier.height(GallerySpacing.s4))
         Text(
             text = value.ifBlank { "--" },
-            style = MaterialTheme.typography.bodyMedium.copy(
+            style = (if (monospace) GalleryType.labelM else GalleryType.bodyM).copy(
                 fontWeight = FontWeight.Medium,
                 fontFamily = if (monospace) FontFamily.Monospace else FontFamily.SansSerif,
-                fontSize = if (monospace) 12.sp else 14.sp,
             ).tnum(),
             color = GalleryColors.Ink,
-            maxLines = 1,
+            maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
     }
@@ -1308,19 +1462,20 @@ private fun TelemetryBigMetric(
     modifier: Modifier = Modifier,
 ) {
     Column(modifier = modifier) {
-        Text(text = label, style = MaterialTheme.typography.labelMedium, color = GalleryColors.InkSecondary)
-        Spacer(modifier = Modifier.height(4.dp))
+        Text(text = label, style = GalleryType.labelM, color = GalleryColors.InkSecondary)
+        Spacer(modifier = Modifier.height(GallerySpacing.s4))
         Row(verticalAlignment = Alignment.Bottom) {
-            Text(
+            AutoSizeText(
                 text = value,
-                style = MaterialTheme.typography.titleLarge.copy(fontSize = 22.sp).tnum(),
+                style = GalleryType.numL,
                 color = GalleryColors.Ink,
+                modifier = Modifier.weight(1f, fill = false),
             )
             Text(
                 text = unit,
-                style = MaterialTheme.typography.bodySmall,
+                style = GalleryType.bodyS,
                 color = GalleryColors.InkSecondary,
-                modifier = Modifier.padding(start = 3.dp, bottom = 2.dp),
+                modifier = Modifier.padding(start = GallerySpacing.s4, bottom = 2.dp),
             )
         }
     }
@@ -1333,10 +1488,10 @@ private fun TpmsItem(label: String, value: String, modifier: Modifier = Modifier
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(text = label, style = MaterialTheme.typography.bodySmall, color = GalleryColors.InkSecondary)
+        Text(text = label, style = GalleryType.bodyS, color = GalleryColors.InkSecondary)
         Text(
             text = value.ifBlank { "--" },
-            style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold).tnum(),
+            style = GalleryType.bodyL.copy(fontWeight = FontWeight.SemiBold).tnum(),
             color = GalleryColors.Ink,
         )
     }
@@ -1353,13 +1508,14 @@ private fun AssetsTabContent(
     onPullCoupons: () -> Unit,
 ) {
     val dash = state.dashboard
+    val horizontalPadding = rememberGalleryHorizontalPadding()
     Column(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(scrollState)
-            .padding(horizontal = GalleryHorizontalPadding)
-            .padding(top = 18.dp, bottom = 28.dp),
-        verticalArrangement = Arrangement.spacedBy(26.dp),
+            .padding(horizontal = horizontalPadding)
+            .padding(top = GallerySpacing.s16, bottom = GallerySpacing.s24),
+        verticalArrangement = Arrangement.spacedBy(GallerySpacing.s24),
     ) {
         if (dash != null) {
             // 1. 资产总览
@@ -1371,8 +1527,8 @@ private fun AssetsTabContent(
                 )
                 GallerySurface {
                     Column(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 18.dp),
-                        verticalArrangement = Arrangement.spacedBy(14.dp),
+                        modifier = Modifier.padding(GalleryCardPadding),
+                        verticalArrangement = Arrangement.spacedBy(GallerySpacing.s12),
                     ) {
                         Row(modifier = Modifier.fillMaxWidth()) {
                             AssetMetric(p.pointBalance, "Co 积分", Modifier.weight(1f))
@@ -1389,7 +1545,7 @@ private fun AssetsTabContent(
                         }
                         Text(
                             text = foot,
-                            style = MaterialTheme.typography.bodySmall.tnum(),
+                            style = GalleryType.bodyS.tnum(),
                             color = GalleryColors.InkSecondary,
                             textAlign = TextAlign.Center,
                             modifier = Modifier.fillMaxWidth(),
@@ -1415,12 +1571,12 @@ private fun AssetsTabContent(
                     if (dash.tasks.isEmpty()) {
                         Text(
                             text = "暂无连续签到任务数据",
-                            style = MaterialTheme.typography.bodySmall,
+                            style = GalleryType.bodyS,
                             color = GalleryColors.InkSecondary,
-                            modifier = Modifier.padding(18.dp),
+                            modifier = Modifier.padding(GalleryCardPadding),
                         )
                     } else {
-                        Column(modifier = Modifier.padding(horizontal = 18.dp, vertical = 6.dp)) {
+                        Column(modifier = Modifier.padding(horizontal = GalleryCardPadding, vertical = GallerySpacing.s8)) {
                             dash.tasks.forEachIndexed { idx, task ->
                                 if (idx > 0) GalleryHairline()
                                 val targetNum = Regex("(\\d+)").find(task.taskName)
@@ -1429,7 +1585,7 @@ private fun AssetsTabContent(
                                 val ratio = (progNum / targetNum.coerceAtLeast(1f)).coerceIn(0f, 1f)
                                 Column(
                                     modifier = Modifier.padding(vertical = 14.dp),
-                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(GallerySpacing.s8),
                                 ) {
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
@@ -1438,13 +1594,13 @@ private fun AssetsTabContent(
                                     ) {
                                         Text(
                                             text = task.taskName,
-                                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                                            style = GalleryType.bodyM.copy(fontWeight = FontWeight.Medium),
                                             color = GalleryColors.Ink,
                                             modifier = Modifier.weight(1f),
                                         )
                                         Text(
                                             text = "${task.taskProcess} / ${targetNum.toInt()}",
-                                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold).tnum(),
+                                            style = GalleryType.bodyS.copy(fontWeight = FontWeight.SemiBold).tnum(),
                                             color = GalleryColors.Ink,
                                         )
                                     }
@@ -1453,7 +1609,7 @@ private fun AssetsTabContent(
                                             .fillMaxWidth()
                                             .height(4.dp)
                                             .clip(CircleShape)
-                                            .background(Color(0x14111113)),
+                                            .background(GalleryColors.Track),
                                     ) {
                                         Box(
                                             modifier = Modifier
@@ -1489,9 +1645,9 @@ private fun AssetsTabContent(
             GallerySurface {
                 Text(
                     text = "暂无权益数据，请点击右上角刷新。",
-                    style = MaterialTheme.typography.bodySmall,
+                    style = GalleryType.bodyS,
                     color = GalleryColors.InkSecondary,
-                    modifier = Modifier.padding(22.dp),
+                    modifier = Modifier.padding(GallerySpacing.s24),
                 )
             }
         }
@@ -1501,17 +1657,19 @@ private fun AssetsTabContent(
 @Composable
 private fun AssetMetric(value: String, label: String, modifier: Modifier = Modifier) {
     Column(modifier = modifier, horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(
+        AutoSizeText(
             text = value.ifBlank { "0" },
-            style = MaterialTheme.typography.titleLarge.copy(fontSize = 23.sp, fontWeight = FontWeight.Bold).tnum(),
+            style = GalleryType.numL,
             color = GalleryColors.Ink,
-            maxLines = 1,
         )
-        Spacer(modifier = Modifier.height(4.dp))
+        Spacer(modifier = Modifier.height(GallerySpacing.s4))
         Text(
             text = label,
-            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.5.sp),
+            style = GalleryType.labelS,
             color = GalleryColors.InkSecondary,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center,
         )
     }
 }
@@ -1522,22 +1680,24 @@ private fun MonthCalendarSection(
     signedToday: Boolean,
     onMissedDateClick: (String) -> Unit,
 ) {
-    val ym = remember { YearMonth.now() }
-    val today = remember { LocalDate.now() }
+    val today = rememberToday()
+    val ym = remember(today) { YearMonth.from(today) }
+    val earliestSigned = remember(calendarMap, today, signedToday) {
+        earliestSignedDate(calendarMap, today, signedToday)
+    }
     val daysInMonth = ym.lengthOfMonth()
     // Monday = 0 ... Sunday = 6
     val leadingBlanks = ym.atDay(1).dayOfWeek.value - 1
 
-    val signedCount = remember(calendarMap, signedToday, ym) {
+    val signedCount = remember(calendarMap, signedToday, ym, today) {
         (1..daysInMonth).count { d ->
             val date = ym.atDay(d)
             if (date == today) signedToday else (calendarMap[date.toString()] == 1)
         }
     }
-    val missedCount = remember(calendarMap, ym, today) {
+    val missedCount = remember(calendarMap, ym, today, earliestSigned) {
         (1..daysInMonth).count { d ->
-            val date = ym.atDay(d)
-            date.isBefore(today) && (calendarMap[date.toString()] != 1)
+            isMissedDate(ym.atDay(d), today, calendarMap, earliestSigned)
         }
     }
 
@@ -1556,17 +1716,17 @@ private fun MonthCalendarSection(
         )
         GallerySurface {
             Column(
-                modifier = Modifier.padding(18.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.padding(GalleryCardPadding),
+                verticalArrangement = Arrangement.spacedBy(GallerySpacing.s8),
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(GallerySpacing.s4),
                 ) {
                     listOf("一", "二", "三", "四", "五", "六", "日").forEach { w ->
                         Text(
                             text = w,
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.5.sp),
+                            style = GalleryType.labelS,
                             color = GalleryColors.InkSecondary,
                             textAlign = TextAlign.Center,
                             modifier = Modifier.weight(1f),
@@ -1577,28 +1737,28 @@ private fun MonthCalendarSection(
                 cells.forEach { week ->
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(GallerySpacing.s4),
                     ) {
                         week.forEach { day ->
                             if (day == null) {
-                                Spacer(modifier = Modifier.weight(1f).aspectRatio(1f))
+                                Spacer(modifier = Modifier.weight(1f).heightIn(min = GalleryMinTouchTarget))
                             } else {
                                 val date = ym.atDay(day)
                                 val dateStr = date.toString()
                                 val isToday = date == today
                                 val signed = if (isToday) signedToday else (calendarMap[dateStr] == 1)
-                                val missed = !signed && date.isBefore(today)
+                                val missed = isMissedDate(date, today, calendarMap, earliestSigned)
                                 val future = date.isAfter(today)
 
                                 val cellBg = if (isToday) GalleryColors.Accent else Color.Transparent
                                 val numColor = when {
-                                    isToday -> Color.White
+                                    isToday -> GalleryColors.OnAccent
                                     missed -> GalleryColors.Danger
                                     future -> GalleryColors.InkTertiary
                                     else -> GalleryColors.Ink
                                 }
                                 val dotColor = when {
-                                    isToday -> Color.White
+                                    isToday -> GalleryColors.OnAccent
                                     signed -> GalleryColors.Ok
                                     missed -> GalleryColors.Danger
                                     else -> Color.Transparent
@@ -1607,22 +1767,28 @@ private fun MonthCalendarSection(
                                 Column(
                                     modifier = Modifier
                                         .weight(1f)
-                                        .aspectRatio(1f)
+                                        .heightIn(min = GalleryMinTouchTarget)
                                         .clip(RoundedCornerShape(10.dp))
                                         .background(cellBg)
-                                        .clickable(enabled = missed) { onMissedDateClick(dateStr) },
+                                        .then(
+                                            if (missed) {
+                                                Modifier.semantics {
+                                                    contentDescription = "${date.monthValue} 月 ${date.dayOfMonth} 日，漏签可补"
+                                                }
+                                            } else Modifier,
+                                        )
+                                        .clickable(enabled = missed, role = Role.Button) { onMissedDateClick(dateStr) },
                                     horizontalAlignment = Alignment.CenterHorizontally,
                                     verticalArrangement = Arrangement.Center,
                                 ) {
                                     Text(
                                         text = day.toString(),
-                                        style = MaterialTheme.typography.bodySmall.copy(
-                                            fontSize = 13.sp,
+                                        style = GalleryType.bodyS.copy(
                                             fontWeight = if (isToday || signed) FontWeight.Bold else FontWeight.Medium,
                                         ).tnum(),
                                         color = numColor,
                                     )
-                                    Spacer(modifier = Modifier.height(3.dp))
+                                    Spacer(modifier = Modifier.height(GallerySpacing.s4))
                                     Box(
                                         modifier = Modifier
                                             .size(4.dp)
@@ -1638,7 +1804,7 @@ private fun MonthCalendarSection(
                 GalleryHairline()
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
-                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(GallerySpacing.s16),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     CalendarLegendItem(GalleryColors.Ok, "已签到")
@@ -1652,9 +1818,9 @@ private fun MonthCalendarSection(
 
 @Composable
 private fun CalendarLegendItem(color: Color, label: String) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(GallerySpacing.s4)) {
         Box(modifier = Modifier.size(6.dp).clip(CircleShape).background(color))
-        Text(text = label, style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.5.sp), color = GalleryColors.InkSecondary)
+        Text(text = label, style = GalleryType.labelS, color = GalleryColors.InkSecondary)
     }
 }
 
@@ -1677,17 +1843,17 @@ private fun CouponCenterSection(
         GallerySectionHeader(title = "领券中心", trailing = trailing)
         GallerySurface {
             Column(
-                modifier = Modifier.padding(18.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
+                modifier = Modifier.padding(GalleryCardPadding),
+                verticalArrangement = Arrangement.spacedBy(GallerySpacing.s12),
             ) {
                 Text(
                     text = "自动扫描在架券，仅领取免费优惠券；需消耗 Co 积分兑换的券自动跳过。",
-                    style = MaterialTheme.typography.bodySmall,
+                    style = GalleryType.bodyS,
                     color = GalleryColors.InkSecondary,
                 )
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(GallerySpacing.s12),
                 ) {
                     GalleryButton(
                         text = if (isRunning) "处理中…" else "扫描在架券",
@@ -1734,32 +1900,32 @@ private fun CouponCenterSection(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(vertical = 12.dp),
+                                    .padding(vertical = GallerySpacing.s12),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
+                                Column(modifier = Modifier.weight(1f).padding(end = GallerySpacing.s12)) {
                                     Text(
                                         text = item.name,
-                                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                                        style = GalleryType.bodyM.copy(fontWeight = FontWeight.Medium),
                                         color = GalleryColors.Ink,
-                                        maxLines = 1,
+                                        maxLines = 2,
                                         overflow = TextOverflow.Ellipsis,
                                     )
                                     if (meta.isNotBlank()) {
                                         Spacer(modifier = Modifier.height(2.dp))
                                         Text(
                                             text = meta,
-                                            style = MaterialTheme.typography.bodySmall.tnum(),
+                                            style = GalleryType.bodyS.tnum(),
                                             color = GalleryColors.InkSecondary,
-                                            maxLines = 1,
+                                            maxLines = 2,
                                             overflow = TextOverflow.Ellipsis,
                                         )
                                     }
                                 }
                                 Text(
                                     text = statusText,
-                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold).tnum(),
+                                    style = GalleryType.labelM.copy(fontWeight = FontWeight.SemiBold).tnum(),
                                     color = if (isFree) GalleryColors.Accent else GalleryColors.InkSecondary,
                                 )
                             }
@@ -1768,9 +1934,9 @@ private fun CouponCenterSection(
                             GalleryHairline()
                             Text(
                                 text = "其余 ${coupons.size - 15} 张已在扫描结果中统计",
-                                style = MaterialTheme.typography.bodySmall.tnum(),
+                                style = GalleryType.bodyS.tnum(),
                                 color = GalleryColors.InkSecondary,
-                                modifier = Modifier.padding(top = 10.dp),
+                                modifier = Modifier.padding(top = GallerySpacing.s12),
                             )
                         }
                     }
@@ -1797,13 +1963,14 @@ private fun RecordsTabContent(
         "%02d:%02d".format(s.githubPrimaryHour, s.githubPrimaryMinute)
     }
 
+    val horizontalPadding = rememberGalleryHorizontalPadding()
     Column(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(scrollState)
-            .padding(horizontal = GalleryHorizontalPadding)
-            .padding(top = 18.dp, bottom = 28.dp),
-        verticalArrangement = Arrangement.spacedBy(26.dp),
+            .padding(horizontal = horizontalPadding)
+            .padding(top = GallerySpacing.s16, bottom = GallerySpacing.s24),
+        verticalArrangement = Arrangement.spacedBy(GallerySpacing.s24),
     ) {
         Column {
             GallerySectionHeader(title = "执行链路", trailing = "双通道")
@@ -1840,12 +2007,12 @@ private fun RecordsTabContent(
                 if (state.signLogs.isEmpty()) {
                     Text(
                         text = "暂无记录。执行签到、任务或云端同步后，将在此记录每次请求结果与降级链路。",
-                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.5.sp),
+                        style = GalleryType.bodyS,
                         color = GalleryColors.InkSecondary,
-                        modifier = Modifier.padding(20.dp),
+                        modifier = Modifier.padding(GallerySpacing.s20),
                     )
                 } else {
-                    Column(modifier = Modifier.padding(horizontal = 18.dp, vertical = 6.dp)) {
+                    Column(modifier = Modifier.padding(horizontal = GalleryCardPadding, vertical = GallerySpacing.s8)) {
                         state.signLogs.take(20).forEachIndexed { idx, log ->
                             if (idx > 0) GalleryHairline()
                             LogRow(log)
@@ -1869,22 +2036,22 @@ private fun ChannelRow(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
-            .padding(horizontal = 18.dp, vertical = 15.dp),
+            .padding(horizontal = GalleryCardPadding, vertical = 15.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        horizontalArrangement = Arrangement.spacedBy(GallerySpacing.s12),
     ) {
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = title,
-                style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
+                style = GalleryType.bodyL.copy(fontWeight = FontWeight.Medium),
                 color = GalleryColors.Ink,
             )
-            Spacer(modifier = Modifier.height(3.dp))
+            Spacer(modifier = Modifier.height(GallerySpacing.s4))
             Text(
                 text = meta,
-                style = MaterialTheme.typography.bodySmall.tnum(),
+                style = GalleryType.bodyS.tnum(),
                 color = GalleryColors.InkSecondary,
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
         }
@@ -1902,7 +2069,7 @@ private fun ChannelRow(
 private fun LogRow(log: SignAttemptLog) {
     Column(
         modifier = Modifier.padding(vertical = 13.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
+        verticalArrangement = Arrangement.spacedBy(GallerySpacing.s4),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -1911,7 +2078,7 @@ private fun LogRow(log: SignAttemptLog) {
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(GallerySpacing.s6),
                 modifier = Modifier.weight(1f),
             ) {
                 Box(
@@ -1922,7 +2089,7 @@ private fun LogRow(log: SignAttemptLog) {
                 )
                 Text(
                     text = log.action,
-                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                    style = GalleryType.bodyM.copy(fontWeight = FontWeight.SemiBold),
                     color = GalleryColors.Ink,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -1930,13 +2097,13 @@ private fun LogRow(log: SignAttemptLog) {
             }
             Text(
                 text = log.timestamp,
-                style = MaterialTheme.typography.labelMedium.tnum(),
+                style = GalleryType.labelM.tnum(),
                 color = GalleryColors.InkSecondary,
             )
         }
         Text(
             text = "${log.endpoint} → ${log.message}",
-            style = MaterialTheme.typography.bodySmall,
+            style = GalleryType.bodyS,
             color = GalleryColors.InkSecondary,
         )
     }
@@ -2060,4 +2227,75 @@ private fun formatFullDateTime(ms: Long): String {
             .atZone(ZoneId.systemDefault())
             .format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"))
     }.getOrDefault("--")
+}
+
+/**
+ * 当前日期：跨零点后自动更新，避免 `remember { LocalDate.now() }` 的日期停留在首次组合时刻。
+ */
+@Composable
+private fun rememberToday(): LocalDate {
+    val todayState = remember { mutableStateOf(LocalDate.now()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            val now = LocalDateTime.now()
+            val nextMidnight = now.toLocalDate().plusDays(1).atStartOfDay()
+            val delayMs = Duration.between(now, nextMidnight).toMillis().coerceAtLeast(1_000L) + 500L
+            delay(delayMs)
+            todayState.value = LocalDate.now()
+        }
+    }
+    return todayState.value
+}
+
+/**
+ * 当前日历中最早可见的已签到日期，作为「漏签」判定的下界：
+ * 早于该日期的空白日期不标记为漏签，避免把账号启用/首次签到之前的日子标红。
+ */
+private fun earliestSignedDate(
+    calendar: Map<String, Int>,
+    today: LocalDate,
+    signedToday: Boolean,
+): LocalDate? {
+    var earliest: LocalDate? = if (signedToday) today else null
+    for ((key, status) in calendar) {
+        if (status != 1) continue
+        val date = runCatching { LocalDate.parse(key) }.getOrNull() ?: continue
+        if (earliest == null || date.isBefore(earliest)) earliest = date
+    }
+    return earliest
+}
+
+private fun isMissedDate(
+    date: LocalDate,
+    today: LocalDate,
+    calendar: Map<String, Int>,
+    earliestSigned: LocalDate?,
+): Boolean {
+    if (earliestSigned == null) return false
+    if (!date.isBefore(today)) return false
+    if (calendar[date.toString()] == 1) return false
+    return !date.isBefore(earliestSigned)
+}
+
+/** 引擎状态原始码（0/1 等）映射；未知值保留原始文本回退。 */
+internal fun formatEngineStatus(raw: String): String = when (raw.trim()) {
+    "", "-" -> "—"
+    "0" -> "已熄火"
+    "1" -> "运行中"
+    else -> raw.trim()
+}
+
+/** 车内温度：去掉已有单位后统一追加 °C；占位符原样显示为 —。 */
+internal fun formatInteriorTemp(raw: String): String {
+    val value = raw.trim().removeSuffix("°C").removeSuffix("℃").trim()
+    if (value.isBlank() || value == "-") return "—"
+    return "$value°C"
+}
+
+private fun openMapIntent(context: Context, lat: Double, lng: Double) {
+    val uri = Uri.parse("geo:$lat,$lng?q=$lat,$lng")
+    val ok = runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, uri)) }.isSuccess
+    if (!ok) {
+        Toast.makeText(context, "未找到地图应用，位置：$lat, $lng", Toast.LENGTH_SHORT).show()
+    }
 }

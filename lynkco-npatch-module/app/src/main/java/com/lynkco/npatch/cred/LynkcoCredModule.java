@@ -4,6 +4,8 @@ import android.content.Context;
 import android.content.pm.ApplicationInfo;
 import android.net.Uri;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.os.SystemClock;
 import android.util.Log;
 
@@ -14,6 +16,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
+import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
@@ -112,6 +115,15 @@ public class LynkcoCredModule implements IXposedHookLoadPackage {
                 return t;
             });
     private static volatile boolean requestCaptureEnabled = true;
+
+    // Credential injection (免登录写入)
+    private static final Object INJECT_LOCK = new Object();
+    private static volatile boolean injectApplyPending = false;
+    private static volatile long lastInjectVersion = -1L;
+    private static volatile long lastInjectAttemptAt = 0L;
+    private static volatile int injectFailCount = 0;
+    private static volatile String injectedUaaDeviceId = null;
+    private static volatile String lastPushedUserData = null;
 
     @Override
     public void handleLoadPackage(XC_LoadPackage.LoadPackageParam lpparam) throws Throwable {
@@ -826,6 +838,7 @@ public class LynkcoCredModule implements IXposedHookLoadPackage {
                     }
                     tryInstallLateHooks(findContext());
                     persist("app_onCreate");
+                    maybeScheduleInjectApply(true);
                 }
             });
         } catch (Throwable t) {
@@ -1156,6 +1169,12 @@ public class LynkcoCredModule implements IXposedHookLoadPackage {
                 }
                 if (res.containsKey("capture_requests_enabled")) {
                     requestCaptureEnabled = res.getBoolean("capture_requests_enabled", true);
+                }
+                if (res.containsKey("inject_version")) {
+                    long injectVersion = res.getLong("inject_version", 0L);
+                    if (injectVersion > 0 && injectVersion != lastInjectVersion) {
+                        maybeScheduleInjectApply(false);
+                    }
                 }
             }
         } catch (Throwable ignored) {
@@ -1924,7 +1943,9 @@ public class LynkcoCredModule implements IXposedHookLoadPackage {
             @Override
             protected void afterHookedMethod(MethodHookParam param) {
                 if (param.getResult() instanceof String) {
-                    parseUserDataJson((String) param.getResult(), "session.getUserInfo");
+                    String raw = (String) param.getResult();
+                    parseUserDataJson(raw, "session.getUserInfo");
+                    pushUserDataToProvider(raw);
                 }
             }
         });
@@ -1934,11 +1955,18 @@ public class LynkcoCredModule implements IXposedHookLoadPackage {
             protected void beforeHookedMethod(MethodHookParam param) {
                 try {
                     captureArgs(param.args, "session.args");
+                    String methodName = param.method != null ? param.method.getName() : "";
+                    if (("login".equals(methodName) || "thirdPartLogin".equals(methodName)
+                            || "saveUserInfo".equals(methodName))
+                            && param.args != null && param.args.length > 0 && param.args[0] != null) {
+                        captureUserDataArg(param.args[0]);
+                    }
                 } catch (Throwable ignored) {
                 }
             }
         };
         hookAll(session, "login", argsHook);
+        hookAll(session, "thirdPartLogin", argsHook);
         hookAll(session, "refreshToken", argsHook);
         hookAll(session, "saveToken", argsHook);
         hookAll(session, "saveUserInfo", argsHook);
@@ -1960,6 +1988,12 @@ public class LynkcoCredModule implements IXposedHookLoadPackage {
             @Override
             protected void afterHookedMethod(MethodHookParam param) {
                 if (param.getResult() instanceof String) {
+                    String injected = injectedUaaDeviceId;
+                    if (isMeaningful(injected)) {
+                        param.setResult(injected);
+                        putString("uaa_device_id", injected, "DeviceIdObserver.getDeviceId:injected");
+                        return;
+                    }
                     String v = ((String) param.getResult()).trim();
                     if (isMeaningful(v)) {
                         putString("uaa_device_id", v, "DeviceIdObserver.getDeviceId");
@@ -2139,6 +2173,338 @@ public class LynkcoCredModule implements IXposedHookLoadPackage {
             }
         } else if (key.equals("deviceid") || key.equals("device_id")) {
             putString("uaa_device_id", value, source);
+        }
+    }
+
+    // ---------------------------------------------------------------------
+    // Credential injection (写入凭证免登录)
+    // ---------------------------------------------------------------------
+
+    private static void maybeScheduleInjectApply(boolean force) {
+        if (!isMainProcess) {
+            return;
+        }
+        long now = System.currentTimeMillis();
+        synchronized (INJECT_LOCK) {
+            if (injectApplyPending) {
+                return;
+            }
+            if (!force && now - lastInjectAttemptAt < 2000L) {
+                return;
+            }
+            injectApplyPending = true;
+            lastInjectAttemptAt = now;
+        }
+        try {
+            CAPTURE_EXECUTOR.execute(() -> runInjectPrepare(force));
+        } catch (Throwable t) {
+            synchronized (INJECT_LOCK) {
+                injectApplyPending = false;
+            }
+        }
+    }
+
+    private static void runInjectPrepare(boolean force) {
+        boolean handedOff = false;
+        try {
+            Context ctx = findContext();
+            if (ctx == null) {
+                return;
+            }
+            Bundle res = ctx.getContentResolver().call(PROVIDER_URI, "get_inject", null, null);
+            String json = res != null ? res.getString("json", "") : "";
+            long version = res != null ? res.getLong("updated_at", 0L) : 0L;
+            if (json == null || json.trim().isEmpty()) {
+                lastInjectVersion = version;
+                injectFailCount = 0;
+                return;
+            }
+            if (!force && version > 0 && version == lastInjectVersion) {
+                return;
+            }
+            String capturedUserData = "";
+            try {
+                Bundle ud = ctx.getContentResolver().call(PROVIDER_URI, "get_user_data", null, null);
+                if (ud != null) {
+                    capturedUserData = ud.getString("json", "");
+                }
+            } catch (Throwable ignored) {
+            }
+            JSONObject sess = new JSONObject(json);
+            String uaaToken = optStringAny(sess, "uaa_token", "uaaToken", "token", "accessToken");
+            String uaaRefresh = optStringAny(sess, "uaa_refresh_token", "uaaRefreshToken",
+                    "refresh_token", "refreshToken");
+            if (!isMeaningful(uaaToken) || !isMeaningful(uaaRefresh)) {
+                reportInjectResult(ctx, false, "缺少 uaa_token / uaa_refresh_token", version, "");
+                lastInjectVersion = version;
+                return;
+            }
+            String uaaDevice = optStringAny(sess, "uaa_device_id", "uaaDeviceId", "device_id", "deviceId");
+            String accountId = optStringAny(sess, "account_id", "accountId");
+            String gricAccess = optStringAny(sess, "gric_access_token", "gricAccessToken");
+            String gricRefresh = optStringAny(sess, "gric_refresh_token", "gricRefreshToken");
+            String gricDevice = optStringAny(sess, "gric_device_id", "gricDeviceId");
+            String gricUser = optStringAny(sess, "gric_user_id", "gricUserId");
+            if (!isMeaningful(gricUser)) {
+                gricUser = accountId;
+            }
+            String userData = buildInjectUserData(sess, capturedUserData, accountId, uaaDevice);
+            final String fUaaToken = uaaToken;
+            final String fUaaRefresh = uaaRefresh;
+            final String fAccount = accountId;
+            final String fUaaDevice = uaaDevice;
+            final String fGricAccess = gricAccess;
+            final String fGricRefresh = gricRefresh;
+            final String fGricDevice = gricDevice;
+            final String fGricUser = gricUser;
+            final String fUserData = userData;
+            final long fVersion = version;
+            handedOff = true;
+            new Handler(Looper.getMainLooper()).post(() -> {
+                boolean uaaOk = false;
+                boolean gricOk = true;
+                boolean hasGric = isMeaningful(fGricAccess) && isMeaningful(fGricRefresh);
+                String msg;
+                try {
+                    uaaOk = injectUaaSession(ctx, fUaaToken, fUaaRefresh, fUserData);
+                    if (hasGric) {
+                        gricOk = injectGric(ctx, fGricAccess, fGricRefresh, fGricUser, fGricDevice);
+                    }
+                    if (uaaOk && isMeaningful(fUaaDevice)) {
+                        injectedUaaDeviceId = fUaaDevice;
+                    }
+                    msg = (uaaOk ? "UAA 已注入" : "UAA 注入失败")
+                            + (hasGric ? (gricOk ? " · GRIC 已注入" : " · GRIC 注入失败") : " · 未提供 GRIC");
+                } catch (Throwable t) {
+                    msg = "注入异常：" + t;
+                    appendDiag("inject apply exception: " + t);
+                }
+                boolean ok = uaaOk && gricOk;
+                boolean retry = false;
+                if (ok) {
+                    lastInjectVersion = fVersion;
+                    injectFailCount = 0;
+                } else if (injectFailCount < 3) {
+                    injectFailCount++;
+                    retry = true;
+                } else {
+                    injectFailCount = 0;
+                    lastInjectVersion = fVersion;
+                }
+                synchronized (INJECT_LOCK) {
+                    injectApplyPending = false;
+                }
+                reportInjectResult(ctx, ok, msg, fVersion, fAccount);
+                if (retry) {
+                    new Handler(Looper.getMainLooper())
+                            .postDelayed(() -> maybeScheduleInjectApply(true), 2000L);
+                }
+            });
+        } catch (Throwable t) {
+            appendDiag("inject prepare failed: " + t);
+            log("inject prepare failed: " + t);
+        } finally {
+            if (!handedOff) {
+                synchronized (INJECT_LOCK) {
+                    injectApplyPending = false;
+                }
+            }
+        }
+    }
+
+    private static String buildInjectUserData(JSONObject sess, String capturedUserData,
+                                              String accountId, String deviceId) {
+        String raw = optStringAny(sess, "user_data", "uaa_user_data", "userData");
+        if (!isMeaningful(raw)) {
+            JSONObject extra = sess.optJSONObject("extra");
+            if (extra != null) {
+                raw = optStringAny(extra, "user_data", "uaa_user_data", "userData");
+            }
+        }
+        if (!isMeaningful(raw) && isMeaningful(capturedUserData)) {
+            raw = capturedUserData;
+        }
+        JSONObject ud = null;
+        if (isMeaningful(raw) && raw.trim().startsWith("{")) {
+            try {
+                ud = new JSONObject(raw.trim());
+            } catch (Throwable ignored) {
+            }
+        }
+        if (ud == null) {
+            ud = new JSONObject();
+        }
+        try {
+            if (!ud.has("id") && isMeaningful(accountId)) {
+                ud.put("id", accountId);
+            }
+            if (!ud.has("account") && isMeaningful(accountId)) {
+                ud.put("account", accountId);
+            }
+            if (!ud.has("deviceId") && isMeaningful(deviceId)) {
+                ud.put("deviceId", deviceId);
+            }
+            if (!ud.has("deviceModel")) {
+                ud.put("deviceModel", android.os.Build.MODEL);
+            }
+            if (!ud.has("deviceType")) {
+                ud.put("deviceType", "ANDROID");
+            }
+        } catch (Throwable ignored) {
+        }
+        return ud.toString();
+    }
+
+    private static boolean injectUaaSession(Context ctx, String access, String refresh, String userDataJson) {
+        try {
+            ClassLoader cl = ctx.getClassLoader();
+            if (cl == null) {
+                cl = LynkcoCredModule.class.getClassLoader();
+            }
+            Class<?> tokenCls = Class.forName("com.geely.lynkco.weex.core.uc.UserToken", false, cl);
+            Constructor<?> ctor = tokenCls.getConstructor(String.class, String.class);
+            Object token = ctor.newInstance(access, refresh);
+            Class<?> sessionCls = Class.forName(
+                    "com.geely.lynkco.weex.core.uc.SWUserSessionComponent", false, cl);
+            Method getInstance = sessionCls.getMethod("getInstance");
+            Object instance = getInstance.invoke(null);
+            if (instance == null) {
+                return false;
+            }
+            Method login = sessionCls.getMethod("login", Object.class, tokenCls);
+            Object result = login.invoke(instance, userDataJson, token);
+            boolean ok = Boolean.TRUE.equals(result);
+            log("injectUaaSession -> " + ok);
+            return ok;
+        } catch (Throwable t) {
+            log("injectUaaSession failed: " + t);
+            appendDiag("injectUaaSession failed: " + t);
+            return false;
+        }
+    }
+
+    private static boolean injectGric(Context ctx, String access, String refresh,
+                                      String userId, String deviceId) {
+        try {
+            ClassLoader cl = ctx.getClassLoader();
+            if (cl == null) {
+                cl = LynkcoCredModule.class.getClassLoader();
+            }
+            Class<?> mmkvCls = Class.forName("com.tencent.mmkv.MMKV", false, cl);
+            Object loginKv = openMmkv(ctx, mmkvCls, "MOD_LOGIN", 2);
+            if (loginKv == null) {
+                return false;
+            }
+            Method encode = mmkvCls.getMethod("encode", String.class, String.class);
+            encode.setAccessible(true);
+            encode.invoke(loginKv, "MODULE_LOGIN_ACCESS_TOKEN", access);
+            encode.invoke(loginKv, "MODULE_LOGIN_REFRESH_TOKEN", refresh);
+            if (isMeaningful(userId)) {
+                encode.invoke(loginKv, "MODULE_LOGIN_USER_ID", userId);
+            }
+            if (isMeaningful(deviceId)) {
+                Object netKv = openMmkv(ctx, mmkvCls, "ONE_SDK_NETWORK", 2);
+                if (netKv != null) {
+                    encode.invoke(netKv, "UUID", deviceId);
+                }
+            }
+            log("injectGric ok");
+            return true;
+        } catch (Throwable t) {
+            log("injectGric failed: " + t);
+            appendDiag("injectGric failed: " + t);
+            return false;
+        }
+    }
+
+    private static Object openMmkv(Context ctx, Class<?> mmkvCls, String id, int mode) {
+        try {
+            Method m = mmkvCls.getMethod("mmkvWithID", String.class, int.class);
+            return m.invoke(null, id, mode);
+        } catch (Throwable first) {
+            try {
+                Method init = mmkvCls.getMethod("initialize", Context.class);
+                init.invoke(null, ctx.getApplicationContext());
+            } catch (Throwable ignored) {
+            }
+            try {
+                Method m = mmkvCls.getMethod("mmkvWithID", String.class, int.class);
+                return m.invoke(null, id, mode);
+            } catch (Throwable second) {
+                appendDiag("openMmkv(" + id + ") failed: " + second);
+                return null;
+            }
+        }
+    }
+
+    private static void reportInjectResult(Context ctx, boolean applied, String message,
+                                           long version, String accountId) {
+        try {
+            JSONObject st = new JSONObject();
+            st.put("applied", applied);
+            st.put("time", System.currentTimeMillis());
+            st.put("version", version);
+            st.put("message", message == null ? "" : message);
+            if (isMeaningful(accountId)) {
+                st.put("account_id", accountId);
+            }
+            Bundle b = new Bundle();
+            b.putString("json", st.toString());
+            ctx.getContentResolver().call(PROVIDER_URI, "report_inject_status", null, b);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static void pushUserDataToProvider(String raw) {
+        if (raw == null) {
+            return;
+        }
+        String s = raw.trim();
+        if (!s.startsWith("{") || s.length() < 5) {
+            return;
+        }
+        if (s.equals(lastPushedUserData)) {
+            return;
+        }
+        lastPushedUserData = s;
+        final String payload = truncate(s, 8192);
+        try {
+            CAPTURE_EXECUTOR.execute(() -> {
+                try {
+                    Context ctx = findContext();
+                    if (ctx == null) {
+                        return;
+                    }
+                    Bundle b = new Bundle();
+                    b.putString("json", payload);
+                    ctx.getContentResolver().call(PROVIDER_URI, "put_user_data", null, b);
+                } catch (Throwable ignored) {
+                }
+            });
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static void captureUserDataArg(Object obj) {
+        if (obj == null) {
+            return;
+        }
+        try {
+            if (obj instanceof String) {
+                pushUserDataToProvider((String) obj);
+                return;
+            }
+            ClassLoader cl = obj.getClass().getClassLoader();
+            if (cl == null) {
+                return;
+            }
+            Class<?> jsonCls = Class.forName("com.alibaba.fastjson.JSON", false, cl);
+            Method toJson = jsonCls.getMethod("toJSONString", Object.class);
+            Object result = toJson.invoke(null, obj);
+            if (result instanceof String) {
+                pushUserDataToProvider((String) result);
+            }
+        } catch (Throwable ignored) {
         }
     }
 

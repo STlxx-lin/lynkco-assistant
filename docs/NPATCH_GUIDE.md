@@ -11,7 +11,7 @@
 1. **NPatch 360 误判（已修）**
    - NPatch v1.1.0 正式版（857）的 `SigBypass.is360ProtectedApk()` 使用裸 `name.contains("360")` 扫描 ZIP 条目名。
    - 领克 APK 里有 6 个哈希命名的 `assets/eyrie/cloudres/*360*.xml` / `assets/svg/horus_e360...svg` 被误命中，NPatch 误以为是 360 加固，降级为 `minimal_file_hook_mode`（只 hook `open/open64/__open_2/fopen`），Kiwi 反篡改读取到重打包后的 APK 后自杀。
-   - 修复：使用 NPatch 上下游修复 commit（`efecf304`）之后的 dev CI 构建 `jar-v1.1.0-876-release.jar`（`out/npatch-build/`）。
+   - 修复：使用 NPatch 上下游修复 commit（`efecf304`）之后的 dev CI 构建 `jar-v1.1.0-876-release.jar`（`artifacts/out/npatch-build/`）。
 
 2. **Kiwi VM `UniverseSecNo2` 启动自杀（已绕过）**
    - 启动约 6 秒打印 `E UniverseSecNo2: [hit] NoX`（X 视检查项为 1/12/7 等），随后进程被 `SIGKILL`/`SIGXCPU`。
@@ -31,12 +31,12 @@
 | 文件 | 说明 |
 | --- | --- |
 | `lynkco-64-v4.3.3.apk` | 原版领克 App 4.3.3（`versionCode=403222140`） |
-| `out/npatch-build/jar-v1.1.0-876-release.jar` | NPatch 876 版打包器 |
-| `out/npatch-build/NPatch-v1.1.0-876-release.apk` | NPatch 876 版 Manager（可选） |
-| `lynkco-npatch-module/lynkco-npatch-cred-v1.1.0.apk` | 凭证提取模块（独立安装包，可单独安装） |
-| `out/npatch-build/patched-433x/lynkco-64-v4.3.3-876-npatched.apk` | 最终可安装包（内嵌模块 + Frida Gadget + Kiwi 守卫） |
-| `out/npatch-build/lynkco-64-v4.3.3-876-npatched-kiwi-guard.apk` | 上述最终包的副本 |
-| `out/npatch-build/extracted/origin.apk` | 4.3.1 原包备份（旧版，仅备用） |
+| `artifacts/out/npatch-build/jar-v1.1.0-876-release.jar` | NPatch 876 版打包器 |
+| `artifacts/out/npatch-build/NPatch-v1.1.0-876-release.apk` | NPatch 876 版 Manager（可选） |
+| `lynkco-npatch-module/lynkco-npatch-cred-v1.2.0.apk` | 凭证提取模块（独立安装包，可单独安装） |
+| `artifacts/out/npatch-build/patched-433x/lynkco-64-v4.3.3-876-npatched.apk` | 最终可安装包（内嵌模块 + Frida Gadget + Kiwi 守卫） |
+| `artifacts/out/npatch-build/lynkco-64-v4.3.3-876-npatched-kiwi-guard.apk` | 上述最终包的副本 |
+| `artifacts/out/npatch-build/extracted/origin.apk` | 4.3.1 原包备份（旧版，仅备用） |
 
 ### 2.2 源码
 
@@ -45,7 +45,7 @@
 | `lynkco-npatch-module/` | NPatch/Xposed 旧版 API 模块工程（Gradle + Java） |
 | `lynkco-npatch-module/app/src/main/assets/frida/libgadget.so` | Frida Gadget 17.9.1（android arm64） |
 | `lynkco-npatch-module/app/src/main/assets/frida/kiwi_guard.js` | Kiwi UniverseSecNo2 自杀拦截脚本（v2） |
-| `out/npatch-src/` | NPatch 源码参考（commit `624973e`，用于分析/验证 360 误判修复） |
+| `artifacts/out/npatch-src/` | NPatch 源码参考（commit `624973e`，用于分析/验证 360 误判修复） |
 
 ### 2.3 测试环境
 
@@ -62,7 +62,7 @@
 ```
 原版 lynkco-64-v4.3.3.apk
   └─ NPatch 876 重打包（-l 3 --hidelibs，对 Kiwi 的签名/文件校验做重定向与隐藏）
-      └─ 内嵌模块 lynkco-npatch-cred-v1.1.0.apk（-m）
+      └─ 内嵌模块 lynkco-npatch-cred-v1.2.0.apk（-m）
           ├─ 旧版 Xposed API 模块 LynkcoCredModule（凭证 Hook + 状态上报）
           ├─ 独立界面 MainActivity（桌面「LynkCo凭证提取」）
           ├─ ContentProvider（content://com.lynkco.npatch.cred.creds）
@@ -125,7 +125,7 @@ Frida Gadget 以 `script` 交互模式在应用进程启动时自动执行 `kiwi
 cd lynkco-npatch-module
 ./gradlew assembleDebug    # 本地调试
 ./gradlew assembleRelease  # 发布构建（优先持久化签名，否则回退 debug 签名）
-cp app/build/outputs/apk/release/app-release.apk lynkco-npatch-cred-v1.1.0.apk
+cp app/build/outputs/apk/release/app-release.apk lynkco-npatch-cred-v1.2.0.apk
 ```
 
 - `app/libs/xposed-api-stub.jar` 仅编译期桩（`compileOnly`），不会打进 APK；运行时使用 NPatch/Vector 的 `de.robv.android.xposed.*`。
@@ -135,11 +135,11 @@ cp app/build/outputs/apk/release/app-release.apk lynkco-npatch-cred-v1.1.0.apk
 ### 4.2 用 NPatch 重打包并嵌入模块
 
 ```bash
-java -Xmx4g -jar out/npatch-build/jar-v1.1.0-876-release.jar \
+java -Xmx4g -jar artifacts/out/npatch-build/jar-v1.1.0-876-release.jar \
   -l 3 --hidelibs --outputLog true -f \
-  -o out/npatch-build/patched-433x \
+  -o artifacts/out/npatch-build/patched-433x \
   lynkco-64-v4.3.3.apk \
-  -m lynkco-npatch-module/lynkco-npatch-cred-v1.1.0.apk
+  -m lynkco-npatch-module/lynkco-npatch-cred-v1.2.0.apk
 ```
 
 注意：
@@ -147,24 +147,24 @@ java -Xmx4g -jar out/npatch-build/jar-v1.1.0-876-release.jar \
 - 本级去签必须 `-l 3`（Extreme）；`-l 4`（seccomp）会更快触发 `UniverseSecNo2 [hit] No13`，不要用。
 - `--hidelibs` 用于隐藏 NPatch 库，规避 Kiwi 的 `dl_iterate_phdr` 检查。
 
-产物：`out/npatch-build/patched-433x/lynkco-64-v4.3.3-876-npatched.apk`
+产物：`artifacts/out/npatch-build/patched-433x/lynkco-64-v4.3.3-876-npatched.apk`
 
 ### 4.3 官方本地模式（NPatch Manager 模式）
 
 也可以用官方本地模式（`--manager`，不嵌入模块，由 NPatch Manager 动态下发模块）：
 
 ```bash
-java -Xmx4g -jar out/npatch-build/jar-v1.1.0-876-release.jar \
+java -Xmx4g -jar artifacts/out/npatch-build/jar-v1.1.0-876-release.jar \
   --manager -l 3 --hidelibs --outputLog true -f \
-  -o out/npatch-build/patched-mgr \
+  -o artifacts/out/npatch-build/patched-mgr \
   lynkco-64-v4.3.3.apk
 ```
 
 要求与注意：
-- `--manager` 不能与 `-m` 同时使用；必须**单独安装最新的模块 APK**（`lynkco-npatch-cred-v1.1.0.apk`）并在 NPatch Manager 中启用「LynkCo凭证提取」、作用域勾选 `com.lynkco.customer`。
+- `--manager` 不能与 `-m` 同时使用；必须**单独安装最新的模块 APK**（`lynkco-npatch-cred-v1.2.0.apk`）并在 NPatch Manager 中启用「LynkCo凭证提取」、作用域勾选 `com.lynkco.customer`。
 - 仍要带 `-l 3 --hidelibs`（不要用默认 1/2 级去签）；之前本地模式闪退的原因之一是用了 2 级去签 + 旧版模块重型日志 Hook（ANR）+ `:channel` 未加载守卫，这些已修复。
 - 模块必须是最新版（去掉重型日志 Hook、守卫覆盖所有子进程）。
-- 产物：`out/npatch-build/patched-mgr/lynkco-64-v4.3.3-876-npatched.apk`（副本 `out/npatch-build/lynkco-64-v4.3.3-876-manager-mode.apk`）。
+- 产物：`artifacts/out/npatch-build/patched-mgr/lynkco-64-v4.3.3-876-npatched.apk`（副本 `artifacts/out/npatch-build/lynkco-64-v4.3.3-876-manager-mode.apk`）。
 - 实测：`Use manager: true`、`Signature bypass level: 3`、`Loaded cached module com.lynkco.npatch.cred`，主进程和 `:channel` 均加载守卫并拦下 `UniverseSecNo2`，无 ANR。
 
 ---
@@ -176,13 +176,13 @@ java -Xmx4g -jar out/npatch-build/jar-v1.1.0-876-release.jar \
 adb shell am force-stop com.lynkco.customer
 
 # 覆盖安装（签名相同，可 -r -d）
-adb install -r -d out/npatch-build/patched-433x/lynkco-64-v4.3.3-876-npatched.apk
+adb install -r -d artifacts/out/npatch-build/patched-433x/lynkco-64-v4.3.3-876-npatched.apk
 ```
 
 如果 `adb install` 被 MIUI/HyperOS 拒绝（`INSTALL_FAILED_USER_RESTRICTED`），改用系统安装器：
 
 ```bash
-adb push out/npatch-build/patched-433x/lynkco-64-v4.3.3-876-npatched.apk /sdcard/Download/lynkco-patched.apk
+adb push artifacts/out/npatch-build/patched-433x/lynkco-64-v4.3.3-876-npatched.apk /sdcard/Download/lynkco-patched.apk
 adb shell am start -a android.intent.action.VIEW -d file:///sdcard/Download/lynkco-patched.apk -t application/vnd.android.package-archive
 ```
 
@@ -191,7 +191,7 @@ adb shell am start -a android.intent.action.VIEW -d file:///sdcard/Download/lynk
 可选：单独安装模块 APK 以获得独立界面应用「LynkCo凭证提取」（桌面图标）：
 
 ```bash
-adb install -r -d lynkco-npatch-module/lynkco-npatch-cred-v1.1.0.apk
+adb install -r -d lynkco-npatch-module/lynkco-npatch-cred-v1.2.0.apk
 ```
 
 > 最终 patched APK 已内嵌模块，无需在 NPatch Manager 里再手动启用；独立安装模块 APK 只是为了界面查看。
@@ -207,6 +207,7 @@ adb install -r -d lynkco-npatch-module/lynkco-npatch-cred-v1.1.0.apk
 5. 查看凭证：
    - 桌面应用「LynkCo凭证提取」：可看模块状态、开关、当前凭证、复制 JSON、清空、刷新、打开 NPatch Manager。
    - 同界面的「请求抓包」卡片可开关 OkHttp 请求记录（默认开启，保留最近 60 条）；「查看抓包记录」展示方法 / URL / 状态码 / 耗时，点击条目可查看请求头、请求体、响应头、响应体与错误，支持单段复制和「复制 cURL」导出。
+   - 同界面的「凭证写入」卡片可粘贴 `.lynkco_session.json` 格式会话并点击「写入并注入」；模块在领克 App 启动 / 重启时自动调用 `SWUserSessionComponent.login()` 并写入 GRIC MMKV，实现**验证码免登录**。状态在首页与注入页显示为「未写入 / 待生效 / 已注入 / 注入失败」。
    - 同界面的「Kiwi 守卫 (kiwi_guard.js)」卡片可配置守卫：启用/停用开关、查看/编辑脚本（默认内置 `assets/frida/kiwi_guard.js`，可保存自定义内容）、恢复内置默认脚本。配置存于本 APP 的 SharedPreferences，模块启动时通过 Provider `get_config` 读取，**重启领克 App 后生效**。
    - 或直接命令：
 
@@ -252,10 +253,10 @@ adb shell content call --uri content://com.lynkco.npatch.cred.creds --method get
 ## 8. 回滚
 
 - 回滚到未加守卫的旧 patched 包：
-  `adb install -r -d out/npatch-build/patched-433u/lynkco-64-v4.3.3-876-npatched.apk`
+  `adb install -r -d artifacts/out/npatch-build/patched-433u/lynkco-64-v4.3.3-876-npatched.apk`
   （或更早的 `patched-433t/` 等）
 - 回滚到原版：先 `adb uninstall com.lynkco.customer`，再安装 `lynkco-64-v4.3.3.apk`。
-- 原版备份另见 `out/npatch-build/extracted/origin.apk`（4.3.1）。
+- 原版备份另见 `artifacts/out/npatch-build/extracted/origin.apk`（4.3.1）。
 - 模块卸载：`adb uninstall com.lynkco.npatch.cred`。
 
 ---

@@ -34,6 +34,11 @@ final class CredStore {
     private static final String CAPTURE_FILE = "captures.jsonl";
     static final int MAX_CAPTURES = 60;
     private static final long MAX_CAPTURE_FILE_BYTES = 512L * 1024L;
+    private static final String KEY_INJECT_SESSION = "inject_session_json";
+    private static final String KEY_INJECT_UPDATED_AT = "inject_updated_at";
+    private static final String KEY_INJECT_STATUS = "inject_status_json";
+    private static final String KEY_INJECT_STATUS_AT = "inject_status_at";
+    private static final String KEY_USER_DATA = "uaa_user_data_json";
 
     private CredStore() {
     }
@@ -283,5 +288,74 @@ final class CredStore {
             }
         } catch (Throwable ignored) {
         }
+    }
+
+    // ---------------------------------------------------------------------
+    // Credential injection (写入凭证免登录)
+    // ---------------------------------------------------------------------
+
+    static String getInjectSessionJson(Context ctx) {
+        return prefs(ctx).getString(KEY_INJECT_SESSION, "");
+    }
+
+    static long getInjectUpdatedAt(Context ctx) {
+        return prefs(ctx).getLong(KEY_INJECT_UPDATED_AT, 0L);
+    }
+
+    static void setInjectSession(Context ctx, String json) {
+        long prev = getInjectUpdatedAt(ctx);
+        long now = System.currentTimeMillis();
+        if (now <= prev) {
+            now = prev + 1L;
+        }
+        prefs(ctx).edit()
+                .putString(KEY_INJECT_SESSION, json == null ? "" : json)
+                .putLong(KEY_INJECT_UPDATED_AT, now)
+                .remove(KEY_INJECT_STATUS)
+                .remove(KEY_INJECT_STATUS_AT)
+                .apply();
+    }
+
+    static void clearInjectSession(Context ctx) {
+        prefs(ctx).edit()
+                .remove(KEY_INJECT_SESSION)
+                .remove(KEY_INJECT_UPDATED_AT)
+                .remove(KEY_INJECT_STATUS)
+                .remove(KEY_INJECT_STATUS_AT)
+                .apply();
+    }
+
+    static String getInjectStatusJson(Context ctx) {
+        return prefs(ctx).getString(KEY_INJECT_STATUS, "");
+    }
+
+    static long getInjectStatusAt(Context ctx) {
+        return prefs(ctx).getLong(KEY_INJECT_STATUS_AT, 0L);
+    }
+
+    static void setInjectStatus(Context ctx, String json) {
+        if (json == null || json.trim().isEmpty()) {
+            return;
+        }
+        prefs(ctx).edit()
+                .putString(KEY_INJECT_STATUS, json)
+                .putLong(KEY_INJECT_STATUS_AT, System.currentTimeMillis())
+                .apply();
+    }
+
+    /** Latest raw user_data JSON captured from the target app's session component. */
+    static String getUserDataJson(Context ctx) {
+        return prefs(ctx).getString(KEY_USER_DATA, "");
+    }
+
+    static void setUserDataJson(Context ctx, String json) {
+        if (json == null) {
+            return;
+        }
+        String s = json.trim();
+        if (!s.startsWith("{")) {
+            return;
+        }
+        prefs(ctx).edit().putString(KEY_USER_DATA, s).apply();
     }
 }

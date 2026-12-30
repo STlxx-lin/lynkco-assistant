@@ -11,8 +11,8 @@ android {
         applicationId = "com.lynkco.assistant"
         minSdk = 26
         targetSdk = 34
-        versionCode = 17
-        versionName = "1.3.10"
+        versionCode = 18
+        versionName = "1.3.11"
         buildConfigField("String", "UPDATE_REPO", "\"STlxx-lin/lynkco-assistant\"")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -73,4 +73,11 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")
     debugImplementation("androidx.compose.ui:ui-tooling")
+}
+
+// 避免本地遗留的 Python 字节码缓存被打进 APK assets
+tasks.matching { it.name == "preBuild" }.configureEach {
+    doFirst {
+        file("src/main/assets/github_template/__pycache__").deleteRecursively()
+    }
 }

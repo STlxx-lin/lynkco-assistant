@@ -51,7 +51,7 @@
 
 ### 2.1 UAA 网关签名（AliCloud API Gateway HMAC-SHA256）
 
-参考实现：`build_uaa_signature`（[lynkco_collect.py](./lynkco_collect.py)）、`build_signature`（[lynkco_sign.py](./lynkco_sign.py)）。
+参考实现：`build_uaa_signature`（[lynkco_collect.py](../scripts/lynkco_collect.py)）、`build_signature`（[lynkco_sign.py](../scripts/lynkco_sign.py)）。
 
 - **常量**：
   - `X-Ca-Key`: `"204644386"`
@@ -133,7 +133,7 @@
 
 ### 2.2 GRIC 车联网网关签名（v2.1 HMAC-SHA256 + AES-128-CBC）
 
-参考实现：`build_gric_signature`、`aes_encrypt_vin`（[lynkco_collect.py](./lynkco_collect.py)），对应 APK 类 `com.geely.snc.network.http.biz.utils.GLSignatureCalculator` 与 `AESOperator`。
+参考实现：`build_gric_signature`、`aes_encrypt_vin`（[lynkco_collect.py](../scripts/lynkco_collect.py)），对应 APK 类 `com.geely.snc.network.http.biz.utils.GLSignatureCalculator` 与 `AESOperator`。
 
 - **WhiteBox 密钥（已从 `WhiteBoxInfo` 运行时内存还原并验证匹配抓包签名）**：
   - `X-APP-ID`: `"GEELYCNCH001M0001"`
@@ -308,8 +308,8 @@
 | **签到提示配置** | `GET /up/api/v1/userSignTip/getTipConfig` | 无 | `tipsMessage`, `signTipFlag` |
 | **获取场景动态签名密钥** | `GET /app/signature/secret` | 需原生 `203760416` 签名；头 `X-Scene-Code: SIGN_IN` | 返回 `data.sceneCode` 与 32 位 `data.secret`（用于计算 `X-Signature`） |
 | **执行签到 (>=4.3.0 安全版)** | `POST /up/api/v1/user/sign/upgrade/secured` | 需原生 `203760416` 签名；Body `{}`；头 `X-Signature: <sha256_hex>`, `use_security: true` | 写操作，触发当日签到（见 2.1.1） |
-| **执行签到 (旧版)** | `POST /up/api/v1/user/sign/upgrade` | 需原生 `203760416` 签名；Body `{}`；头 `use_security: true` | 写操作，旧版签到入口（[lynkco_sign.py](./lynkco_sign.py)） |
-| **执行补签** | `POST /up/api/v1/user/sign/supplementSign` | 需原生 `203760416` 签名；Body `{"date": <date_ms>}`；头 `use_security: true` | 写操作，消耗补签卡（[lynkco_sign.py](./lynkco_sign.py)） |
+| **执行签到 (旧版)** | `POST /up/api/v1/user/sign/upgrade` | 需原生 `203760416` 签名；Body `{}`；头 `use_security: true` | 写操作，旧版签到入口（[lynkco_sign.py](../scripts/lynkco_sign.py)） |
+| **执行补签** | `POST /up/api/v1/user/sign/supplementSign` | 需原生 `203760416` 签名；Body `{"date": <date_ms>}`；头 `use_security: true` | 写操作，消耗补签卡（[lynkco_sign.py](../scripts/lynkco_sign.py)） |
 
 ### 5.2 账号任务中心查询接口（UAA `204644386` + `token`）
 
@@ -515,7 +515,7 @@
 
 ### 7.2 GRIC 车联网、远控、数字钥匙与智能助理接口 (`jadx_snc_all` Retrofit)
 
-> 以下接口均声明于 `out/work/jadx_snc_all` 与 `out/work/jadxout` 的 Retrofit 接口中，实际调用走 GRIC v2.1 签名 + 车辆网关 `tspHost`：
+> 以下接口均声明于 `artifacts/out/work/jadx_snc_all` 与 `artifacts/out/work/jadxout` 的 Retrofit 接口中，实际调用走 GRIC v2.1 签名 + 车辆网关 `tspHost`：
 
 #### 7.2.1 远控、空调/座舱香氛/冰箱、电子围栏与哨兵
 - **远控与车辆设置 (`VehicleAPI`, `EnvApi`, `IVehControlAPI`)**：
@@ -631,7 +631,7 @@
 
 ## 8. 自动化采集脚本使用指南 (`lynkco_collect.py`)
 
-脚本路径：[lynkco_collect.py](./lynkco_collect.py)
+脚本路径：[lynkco_collect.py](../scripts/lynkco_collect.py)
 
 ### 8.1 依赖环境
 - Python 3.10+（推荐 3.12）
@@ -671,27 +671,27 @@
 ### 8.4 运行示例
 ```bash
 # 1. 离线算法自检
-python lynkco_collect.py --selftest
+python scripts/lynkco_collect.py --selftest
 
 # 2. 首次从无线 ADB 设备同步登录态并采集一次（含能力集）
-python lynkco_collect.py --adb-sync --adb-target 192.168.1.100:5555 --include-capabilities
+python scripts/lynkco_collect.py --adb-sync --adb-target 192.168.1.100:5555 --include-capabilities
 
 # 3. 脱离 ADB 独立运行（自动检查并续期 token / 换取 GRIC JWT）
-python lynkco_collect.py
+python scripts/lynkco_collect.py
 
 # 4. 采集并自动执行每日签到（若今日未签到）
-python lynkco_collect.py --do-sign
+python scripts/lynkco_collect.py --do-sign
 
 # 5. 查询账号任务清单并自动完成分享热爱 & 评论任务
-python lynkco_collect.py --list-tasks
-python lynkco_collect.py --do-share
-python lynkco_collect.py --do-comment "领克设计质感在线，日常出行好伙伴！"
-python lynkco_collect.py --do-partner-clockin
-python lynkco_collect.py --list-coupons
-python lynkco_collect.py --pull-coupons
+python scripts/lynkco_collect.py --list-tasks
+python scripts/lynkco_collect.py --do-share
+python scripts/lynkco_collect.py --do-comment "领克设计质感在线，日常出行好伙伴！"
+python scripts/lynkco_collect.py --do-partner-clockin
+python scripts/lynkco_collect.py --list-coupons
+python scripts/lynkco_collect.py --pull-coupons
 
 # 6. 后台定时采集（每 5 分钟）
-python lynkco_collect.py --loop --interval 300
+python scripts/lynkco_collect.py --loop --interval 300
 ```
 
 ---
@@ -699,18 +699,18 @@ python lynkco_collect.py --loop --interval 300
 ## 9. Android 客户端实现 (`lynkco-app`) 与常见错误排错
 
 ### 9.1 客户端工程结构
-独立 Android 工程位于 [`lynkco-app`](./lynkco-app)（包名 `com.lynkco.assistant`，Jetpack Compose + Material 3 + WorkManager）：
+独立 Android 工程位于 [`lynkco-app`](../lynkco-app)（包名 `com.lynkco.assistant`，Jetpack Compose + Material 3 + WorkManager）：
 
-- [LynkCoCrypto.kt](./lynkco-app/app/src/main/java/com/lynkco/assistant/crypto/LynkCoCrypto.kt) & [GitHubSealedBox.kt](./lynkco-app/app/src/main/java/com/lynkco/assistant/crypto/GitHubSealedBox.kt)：UAA H5 (`204644386`)、UAA 原生 (`203760416`)、KeyVault 场景动态签名 (`X-Signature`)、登录密码 `AesCrypto`、GRIC v2.1 签名、VIN 加密与纯 JVM Libsodium `crypto_box_seal`（供直推 GitHub Actions Secrets）。
-- [LynkCoApiClient.kt](./lynkco-app/app/src/main/java/com/lynkco/assistant/network/LynkCoApiClient.kt) & [GitHubSecretsClient.kt](./lynkco-app/app/src/main/java/com/lynkco/assistant/network/GitHubSecretsClient.kt)：登录、极验（含 `validateGeetestOnly`）、Token 自动刷新、OAuth2 换票、`/sign/upgrade/secured` 自动签到与旧版降级、`performAutoShare`、`performAutoComment`、`performPartnerClockIn`、`fetchAllCenterCoupons`、`pullAllFreeCoupons`、车况聚合采集，以及 GitHub Secrets 加密发布（含第三方推送渠道 Secret）、内置模板一键部署到仓库 (`deployTemplateFiles`)、`workflow_dispatch` 触发与最新运行状态查询。
-- [Models.kt](./lynkco-app/app/src/main/java/com/lynkco/assistant/data/Models.kt) & [SessionStore.kt](./lynkco-app/app/src/main/java/com/lynkco/assistant/data/SessionStore.kt)：会话、任务、领券中心 (`CouponCenterItem` / `CouponPullSummary`)、GitHub 云同步与推送渠道 (`NotifyChannelType`) 配置，基于 Android Keystore (`AES/GCM/NoPadding`) 本地加密持久化。
-- [MainViewModel.kt](./lynkco-app/app/src/main/java/com/lynkco/assistant/ui/MainViewModel.kt) & [MainActivity.kt](./lynkco-app/app/src/main/java/com/lynkco/assistant/MainActivity.kt)：状态编排、极验多场景分发（短信/密码登录/领地伙伴二验）、`scanCenterCoupons` / `pullAllFreeCoupons`、`saveGitHubConfig` / `deployGitHubTemplate` / `syncSessionToGitHub` / `triggerGitHubWorkflow` / `checkLatestGitHubRun` 与通知权限引导。
-- [LoginScreen.kt](./lynkco-app/app/src/main/java/com/lynkco/assistant/ui/LoginScreen.kt) & [GeetestWebViewDialog.kt](./lynkco-app/app/src/main/java/com/lynkco/assistant/ui/GeetestWebViewDialog.kt)：密码/短信/Token 导入三模式登录与极验 v4 WebView (`JSInterface.gt4Notify`)。
-- [DashboardScreen.kt](./lynkco-app/app/src/main/java/com/lynkco/assistant/ui/DashboardScreen.kt)：今日签到、资产总览、车况实时面板、月度补签日历、日常任务卡片（`自动分享热爱` / `自动发表评论` / `自动打卡领地伙伴`）、领券中心卡片（`CouponCenterCard`：扫描在架券 / 一键拉取免费券）与执行日志。
-- [SettingsScreen.kt](./lynkco-app/app/src/main/java/com/lynkco/assistant/ui/SettingsScreen.kt)：顶部提供「GitHub 自动签到云同步」卡片（一键部署内置云端脚本到新仓库、配置第三方推送渠道并加密直推 Secrets、登录后自动同步、后台轮询云端结果弹本机通知、远程触发 Action）；下方支持逐项复制凭据及 `.lynkco_session.json`。
-- [AutoSignWorker.kt](./lynkco-app/app/src/main/java/com/lynkco/assistant/worker/AutoSignWorker.kt) & [GitHubRunMonitorWorker.kt](./lynkco-app/app/src/main/java/com/lynkco/assistant/worker/GitHubRunMonitorWorker.kt)：`WorkManager` 每日定时本地自动签到与每 30 分钟轮询 GitHub Actions 执行结果弹出本机系统通知。
-- [LynkCoCryptoTest.kt](./lynkco-app/app/src/test/java/com/lynkco/assistant/LynkCoCryptoTest.kt) & [GitHubSealedBoxTest.kt](./lynkco-app/app/src/test/java/com/lynkco/assistant/GitHubSealedBoxTest.kt)：离线单元测试，覆盖 VIN 加密、GRIC v2.1、UAA H5/原生 (`203760416`)、`KeyVault SIGN_IN`、会话 JSON 导出、`PyNaCl` 跨语言 `SealedBox` 及推送渠道 Secret 映射校验。
-- **独立 GitHub Actions 云端自动运行模板**：内置于 [`lynkco-app/app/src/main/assets/github_template/`](./lynkco-app/app/src/main/assets/github_template/)，支持早晚双定时幂等签到/分享/打卡/免费领券、自动回写续期 Session、8 渠道推送（含 `ntfy`）及 Token 失效自动 Issue 告警/自愈关闭。
+- [LynkCoCrypto.kt](../lynkco-app/app/src/main/java/com/lynkco/assistant/crypto/LynkCoCrypto.kt) & [GitHubSealedBox.kt](../lynkco-app/app/src/main/java/com/lynkco/assistant/crypto/GitHubSealedBox.kt)：UAA H5 (`204644386`)、UAA 原生 (`203760416`)、KeyVault 场景动态签名 (`X-Signature`)、登录密码 `AesCrypto`、GRIC v2.1 签名、VIN 加密与纯 JVM Libsodium `crypto_box_seal`（供直推 GitHub Actions Secrets）。
+- [LynkCoApiClient.kt](../lynkco-app/app/src/main/java/com/lynkco/assistant/network/LynkCoApiClient.kt) & [GitHubSecretsClient.kt](../lynkco-app/app/src/main/java/com/lynkco/assistant/network/GitHubSecretsClient.kt)：登录、极验（含 `validateGeetestOnly`）、Token 自动刷新、OAuth2 换票、`/sign/upgrade/secured` 自动签到与旧版降级、`performAutoShare`、`performAutoComment`、`performPartnerClockIn`、`fetchAllCenterCoupons`、`pullAllFreeCoupons`、车况聚合采集，以及 GitHub Secrets 加密发布（含第三方推送渠道 Secret）、内置模板一键部署到仓库 (`deployTemplateFiles`)、`workflow_dispatch` 触发与最新运行状态查询。
+- [Models.kt](../lynkco-app/app/src/main/java/com/lynkco/assistant/data/Models.kt) & [SessionStore.kt](../lynkco-app/app/src/main/java/com/lynkco/assistant/data/SessionStore.kt)：会话、任务、领券中心 (`CouponCenterItem` / `CouponPullSummary`)、GitHub 云同步与推送渠道 (`NotifyChannelType`) 配置，基于 Android Keystore (`AES/GCM/NoPadding`) 本地加密持久化。
+- [MainViewModel.kt](../lynkco-app/app/src/main/java/com/lynkco/assistant/ui/MainViewModel.kt) & [MainActivity.kt](../lynkco-app/app/src/main/java/com/lynkco/assistant/MainActivity.kt)：状态编排、极验多场景分发（短信/密码登录/领地伙伴二验）、`scanCenterCoupons` / `pullAllFreeCoupons`、`saveGitHubConfig` / `deployGitHubTemplate` / `syncSessionToGitHub` / `triggerGitHubWorkflow` / `checkLatestGitHubRun` 与通知权限引导。
+- [LoginScreen.kt](../lynkco-app/app/src/main/java/com/lynkco/assistant/ui/LoginScreen.kt) & [GeetestWebViewDialog.kt](../lynkco-app/app/src/main/java/com/lynkco/assistant/ui/GeetestWebViewDialog.kt)：密码/短信/Token 导入三模式登录与极验 v4 WebView (`JSInterface.gt4Notify`)。
+- [DashboardScreen.kt](../lynkco-app/app/src/main/java/com/lynkco/assistant/ui/DashboardScreen.kt)：今日签到、资产总览、车况实时面板、月度补签日历、日常任务卡片（`自动分享热爱` / `自动发表评论` / `自动打卡领地伙伴`）、领券中心卡片（`CouponCenterCard`：扫描在架券 / 一键拉取免费券）与执行日志。
+- [SettingsScreen.kt](../lynkco-app/app/src/main/java/com/lynkco/assistant/ui/SettingsScreen.kt)：顶部提供「GitHub 自动签到云同步」卡片（一键部署内置云端脚本到新仓库、配置第三方推送渠道并加密直推 Secrets、登录后自动同步、后台轮询云端结果弹本机通知、远程触发 Action）；下方支持逐项复制凭据及 `.lynkco_session.json`。
+- [AutoSignWorker.kt](../lynkco-app/app/src/main/java/com/lynkco/assistant/worker/AutoSignWorker.kt) & [GitHubRunMonitorWorker.kt](../lynkco-app/app/src/main/java/com/lynkco/assistant/worker/GitHubRunMonitorWorker.kt)：`WorkManager` 每日定时本地自动签到与每 30 分钟轮询 GitHub Actions 执行结果弹出本机系统通知。
+- [LynkCoCryptoTest.kt](../lynkco-app/app/src/test/java/com/lynkco/assistant/LynkCoCryptoTest.kt) & [GitHubSealedBoxTest.kt](../lynkco-app/app/src/test/java/com/lynkco/assistant/GitHubSealedBoxTest.kt)：离线单元测试，覆盖 VIN 加密、GRIC v2.1、UAA H5/原生 (`203760416`)、`KeyVault SIGN_IN`、会话 JSON 导出、`PyNaCl` 跨语言 `SealedBox` 及推送渠道 Secret 映射校验。
+- **独立 GitHub Actions 云端自动运行模板**：内置于 [`lynkco-app/app/src/main/assets/github_template/`](../lynkco-app/app/src/main/assets/github_template/)，支持早晚双定时幂等签到/分享/打卡/免费领券、自动回写续期 Session、8 渠道推送（含 `ntfy`）及 Token 失效自动 Issue 告警/自愈关闭。
 
 ### 9.2 常见错误与排错对照表
 

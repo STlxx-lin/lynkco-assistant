@@ -1,6 +1,7 @@
 package com.lynkco.assistant.ui
 
 import android.app.Application
+import androidx.compose.runtime.Immutable
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.lynkco.assistant.BuildConfig
@@ -9,10 +10,10 @@ import com.lynkco.assistant.data.CouponCenterItem
 import com.lynkco.assistant.data.DashboardData
 import com.lynkco.assistant.data.GeetestConfig
 import com.lynkco.assistant.data.GeetestResult
-import com.lynkco.assistant.data.GitHubConfigDraft
 import com.lynkco.assistant.data.LynkCoSession
 import com.lynkco.assistant.data.SessionStore
 import com.lynkco.assistant.data.SignAttemptLog
+import com.lynkco.assistant.data.ThemeMode
 import com.lynkco.assistant.network.ApiException
 import com.lynkco.assistant.network.AppUpdateClient
 import com.lynkco.assistant.network.GitHubSecretsClient
@@ -45,9 +46,11 @@ enum class GeetestPurpose {
     PARTNER_CLOCKIN,
 }
 
+@Immutable
 data class MainUiState(
     val isLoggedIn: Boolean = false,
     val isLoading: Boolean = false,
+    val isRefreshing: Boolean = false,
     val isSigning: Boolean = false,
     val isTaskRunning: Boolean = false,
     val isCouponRunning: Boolean = false,
@@ -69,6 +72,10 @@ data class MainUiState(
     val statusBanner: String? = null,
     val errorMessage: String? = null,
     val signLogs: List<SignAttemptLog> = emptyList(),
+)
+
+@Immutable
+data class UpdateUiState(
     val isCheckingUpdate: Boolean = false,
     val isDownloadingUpdate: Boolean = false,
     val updateDownloadedBytes: Long = 0L,
@@ -88,11 +95,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val githubClient = GitHubSecretsClient(store)
     private val updateClient = AppUpdateClient()
     private var updateDownloadJob: Job? = null
+    private var countdownJob: Job? = null
 
     private val _ui = MutableStateFlow(MainUiState())
     val ui: StateFlow<MainUiState> = _ui.asStateFlow()
 
+    private val _update = MutableStateFlow(UpdateUiState())
+    val update: StateFlow<UpdateUiState> = _update.asStateFlow()
+
     init {
+        // 清理上次进程遗留的更新包缓存（下载状态不跨进程持久化，旧文件无复用价值）
+        ApkInstaller.cleanupUpdateCache(application)
         val session = store.load()
         val loggedIn = session.uaaToken.isNotBlank()
         _ui.update {
@@ -277,11 +290,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun startCountdown() {
-        viewModelScope.launch {
+        countdownJob?.cancel()
+        countdownJob = viewModelScope.launch {
             for (sec in 60 downTo 0) {
                 _ui.update { it.copy(smsCountdownSec = sec) }
                 if (sec > 0) delay(1000L)
             }
+            countdownJob = null
         }
     }
 
@@ -428,6 +443,36 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /** 仅刷新看板数据，不触发签到；顶栏「刷新数据」按钮使用。 */
+    fun refreshDashboardData() {
+        viewModelScope.launch {
+            _ui.update { it.copy(isRefreshing = true, errorMessage = null) }
+            try {
+                val data = api.collectDashboard()
+                val latestSess = store.load()
+                _ui.update {
+                    it.copy(
+                        isRefreshing = false,
+                        dashboard = data,
+                        session = latestSess,
+                        signLogs = latestSess.signLogs,
+                    )
+                }
+            } catch (t: Throwable) {
+                if (handleUaaSessionExpired(t)) return@launch
+                val latestSess = store.load()
+                _ui.update {
+                    it.copy(
+                        isRefreshing = false,
+                        session = latestSess,
+                        signLogs = latestSess.signLogs,
+                        errorMessage = t.message ?: "数据刷新失败",
+                    )
+                }
+            }
+        }
+    }
+
     fun triggerSignNow() {
         viewModelScope.launch {
             _ui.update { it.copy(isSigning = true, errorMessage = null) }
@@ -478,26 +523,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 if (handleUaaSessionExpired(t)) return@launch
                 _ui.update { it.copy(isSigning = false, errorMessage = t.message ?: "补签失败") }
             }
-        }
-    }
-
-    fun updateAutoSignSettings(enabled: Boolean, hour: Int, minute: Int) {
-        val updated = store.load().copy(
-            autoSignEnabled = enabled,
-            autoSignHour = hour.coerceIn(0, 23),
-            autoSignMinute = minute.coerceIn(0, 59),
-        )
-        store.save(updated)
-        AutoSignWorker.schedule(getApplication(), updated.autoSignEnabled, updated.autoSignHour, updated.autoSignMinute)
-        _ui.update {
-            it.copy(
-                session = updated,
-                statusBanner = if (enabled) {
-                    "已开启每日 %02d:%02d 自动签到".format(updated.autoSignHour, updated.autoSignMinute)
-                } else {
-                    "已关闭每日自动签到"
-                },
-            )
         }
     }
 
@@ -760,39 +785,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun saveGitHubConfig(draft: GitHubConfigDraft) {
-        val updated = store.load().copy(
-            githubRepo = GitHubSecretsClient.normalizeRepo(draft.repo),
-            githubPat = draft.pat.trim(),
-            githubSecretName = draft.secretName.trim().ifBlank { "LYNKCO_SESSION" },
-            githubSyncPat = draft.syncPat,
-            githubAutoSyncOnLogin = draft.autoSyncOnLogin,
-            githubApiBaseUrl = draft.apiBaseUrl.trim().ifBlank { "https://api.github.com" },
-            githubWorkflowFile = draft.workflowFile.trim().ifBlank { "daily_checkin.yml" },
-            notifyChannel = draft.notifyChannel.trim().ifBlank { "NONE" },
-            notifyTarget = draft.notifyTarget.trim(),
-            notifyExtra = draft.notifyExtra.trim(),
-            githubPollEnabled = draft.pollEnabled,
-            githubPrimaryHour = draft.primaryHour.coerceIn(0, 23),
-            githubPrimaryMinute = draft.primaryMinute.coerceIn(0, 59),
-            githubBackupEnabled = draft.backupEnabled,
-            githubBackupHour = draft.backupHour.coerceIn(0, 23),
-            githubBackupMinute = draft.backupMinute.coerceIn(0, 59),
-        )
-        store.save(updated)
-        GitHubRunMonitorWorker.schedule(
-            getApplication(),
-            updated.githubPollEnabled && updated.githubRepo.isNotBlank() && updated.githubPat.isNotBlank(),
-        )
-        _ui.update {
-            it.copy(
-                session = updated,
-                githubSyncBanner = "GitHub 同步与推送配置已加密保存",
-                errorMessage = null,
-            )
-        }
-    }
-
     fun deployGitHubTemplate() {
         viewModelScope.launch {
             _ui.update { it.copy(isGitHubSyncing = true, githubSyncBanner = "正在将云端签到脚本与 Workflow 一键部署到仓库...", errorMessage = null) }
@@ -825,11 +817,37 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun sendTestNotification() {
+        val app = getApplication<Application>()
+        if (!Notifier.canPostNotifications(app)) {
+            _ui.update { it.copy(statusBanner = "通知权限未授予，请在系统设置中允许通知后重试") }
+            return
+        }
+        Notifier.notifySignEvent(
+            context = app,
+            title = "领克签到助手 · 测试通知",
+            content = "本地通知通道正常，签到与云端回执将通过此通道提醒。",
+            id = 1004,
+        )
+        _ui.update { it.copy(statusBanner = "已发送本机测试通知，请下拉通知栏查看") }
+    }
+
+    fun openCloudRunInBrowser() {
+        val url = store.load().lastCloudRunUrl
+        if (url.isBlank()) {
+            _ui.update { it.copy(githubSyncBanner = "暂无云端运行记录可打开") }
+            return
+        }
+        ApkInstaller.openReleasePageInBrowser(getApplication(), url).onFailure { err ->
+            _ui.update { it.copy(githubSyncBanner = "无法打开浏览器：${err.message}") }
+        }
+    }
+
     fun checkLatestGitHubRun() {
         viewModelScope.launch {
             _ui.update { it.copy(isGitHubSyncing = true, githubSyncBanner = "正在检查 GitHub Actions 最新运行状态...", errorMessage = null) }
             try {
-                val summary = GitHubRunMonitorWorker.checkAndNotify(
+                val cloudResult = GitHubRunMonitorWorker.checkAndNotify(
                     context = getApplication(),
                     store = store,
                     forceNotify = true,
@@ -840,7 +858,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         isGitHubSyncing = false,
                         session = latestSess,
                         signLogs = latestSess.signLogs,
-                        githubSyncBanner = summary,
+                        githubSyncBanner = cloudResult.summary,
                         errorMessage = null,
                     )
                 }
@@ -929,9 +947,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun checkAppUpdate(manual: Boolean) {
-        if (_ui.value.isCheckingUpdate) return
+        if (_update.value.isCheckingUpdate) return
         viewModelScope.launch {
-            _ui.update {
+            _update.update {
                 it.copy(
                     isCheckingUpdate = true,
                     updateErrorMessage = null,
@@ -947,14 +965,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 )
                 val updatedSess = store.load().copy(lastUpdateCheckMs = System.currentTimeMillis())
                 store.save(updatedSess)
+                _ui.update { it.copy(session = updatedSess) }
 
                 val release = res.latestRelease
                 if (res.hasUpdate && release != null) {
                     val shouldPop = manual || !release.tagName.equals(updatedSess.ignoredUpdateTag, ignoreCase = true)
-                    _ui.update {
+                    _update.update {
                         it.copy(
                             isCheckingUpdate = false,
-                            session = updatedSess,
                             availableUpdate = release,
                             latestReleaseChecked = release,
                             showUpdateSheet = shouldPop,
@@ -963,10 +981,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         )
                     }
                 } else {
-                    _ui.update {
+                    _update.update {
                         it.copy(
                             isCheckingUpdate = false,
-                            session = updatedSess,
                             availableUpdate = null,
                             latestReleaseChecked = release,
                             updateStatusBanner = if (manual) res.message else it.updateStatusBanner,
@@ -975,7 +992,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     }
                 }
             } catch (t: Throwable) {
-                _ui.update {
+                _update.update {
                     it.copy(
                         isCheckingUpdate = false,
                         updateStatusBanner = if (manual) null else it.updateStatusBanner,
@@ -987,22 +1004,25 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun openUpdateSheet() {
-        if (_ui.value.availableUpdate != null) {
-            _ui.update { it.copy(showUpdateSheet = true, updateErrorMessage = null) }
+        if (_update.value.availableUpdate != null) {
+            _update.update { it.copy(showUpdateSheet = true, updateErrorMessage = null) }
         }
     }
 
     fun dismissUpdateSheet() {
-        _ui.update { it.copy(showUpdateSheet = false) }
+        if (_update.value.isDownloadingUpdate) {
+            cancelUpdateDownload()
+        }
+        _update.update { it.copy(showUpdateSheet = false) }
     }
 
     fun ignoreCurrentUpdate() {
-        val tag = _ui.value.availableUpdate?.tagName ?: return
+        val tag = _update.value.availableUpdate?.tagName ?: return
         val updated = store.load().copy(ignoredUpdateTag = tag)
         store.save(updated)
-        _ui.update {
+        _ui.update { it.copy(session = updated) }
+        _update.update {
             it.copy(
-                session = updated,
                 showUpdateSheet = false,
                 updateStatusBanner = "已忽略 $tag（仍可在设置 → 关于中手动升级）",
             )
@@ -1010,10 +1030,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun startDownloadAndInstallUpdate() {
-        val release = _ui.value.availableUpdate ?: return
-        if (_ui.value.isDownloadingUpdate) return
+        val release = _update.value.availableUpdate ?: return
+        if (_update.value.isDownloadingUpdate) return
 
-        val existingPath = _ui.value.downloadedApkPath
+        val existingPath = _update.value.downloadedApkPath
         if (!existingPath.isNullOrBlank()) {
             val existingFile = File(existingPath)
             if (existingFile.isFile && existingFile.length() > 0L) {
@@ -1032,7 +1052,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
         updateDownloadJob?.cancel()
         updateDownloadJob = viewModelScope.launch {
-            _ui.update {
+            _update.update {
                 it.copy(
                     isDownloadingUpdate = true,
                     updateDownloadedBytes = 0L,
@@ -1050,14 +1070,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     release = release,
                     mirrorPrefix = sess.updateMirrorPrefix,
                 ) { downloaded, total ->
-                    _ui.update {
+                    _update.update {
                         it.copy(
                             updateDownloadedBytes = downloaded,
                             updateTotalBytes = total,
                         )
                     }
                 }
-                _ui.update {
+                _update.update {
                     it.copy(
                         isDownloadingUpdate = false,
                         downloadedApkPath = apkFile.absolutePath,
@@ -1067,15 +1087,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 installOrRequestPermission(apkFile)
             } catch (_: CancellationException) {
-                _ui.update {
-                    it.copy(
-                        isDownloadingUpdate = false,
-                        updateDownloadedBytes = 0L,
-                        updateStatusBanner = "已取消下载",
-                    )
-                }
+                // 状态已由 cancelUpdateDownload()/dismissUpdateSheet() 重置，避免覆盖后续新任务
             } catch (t: Throwable) {
-                _ui.update {
+                _update.update {
                     it.copy(
                         isDownloadingUpdate = false,
                         updateErrorMessage = t.message ?: "下载安装包失败，请重试或改用浏览器下载",
@@ -1088,6 +1102,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun cancelUpdateDownload() {
         updateDownloadJob?.cancel()
         updateDownloadJob = null
+        _update.update {
+            it.copy(
+                isDownloadingUpdate = false,
+                updateDownloadedBytes = 0L,
+                updateStatusBanner = "已取消下载",
+            )
+        }
     }
 
     fun onHostActivityResumed() {
@@ -1095,8 +1116,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (_ui.value.isLoggedIn && store.load().uaaToken.isBlank()) {
             resetToLogin("UAA 登录配置已失效，请重新登录")
         }
-        if (!_ui.value.awaitingInstallPermission) return
-        val path = _ui.value.downloadedApkPath ?: return
+        if (!_update.value.awaitingInstallPermission) return
+        val path = _update.value.downloadedApkPath ?: return
         val file = File(path)
         if (file.isFile && ApkInstaller.canRequestPackageInstalls(getApplication())) {
             installOrRequestPermission(file)
@@ -1104,12 +1125,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun openReleasePageInBrowser() {
-        val url = _ui.value.availableUpdate?.htmlUrl?.ifBlank { null }
-            ?: _ui.value.latestReleaseChecked?.htmlUrl?.ifBlank { null }
+        val url = _update.value.availableUpdate?.htmlUrl?.ifBlank { null }
+            ?: _update.value.latestReleaseChecked?.htmlUrl?.ifBlank { null }
             ?: "https://github.com/${BuildConfig.UPDATE_REPO}/releases/latest"
         ApkInstaller.openReleasePageInBrowser(getApplication(), url).onFailure { err ->
-            _ui.update { it.copy(updateErrorMessage = "无法打开浏览器：${err.message}") }
+            _update.update { it.copy(updateErrorMessage = "无法打开浏览器：${err.message}") }
         }
+    }
+
+    fun saveThemeMode(mode: ThemeMode) {
+        val updated = store.load().copy(themeMode = mode.code)
+        store.save(updated)
+        _ui.update { it.copy(session = updated) }
     }
 
     fun saveUpdateSettings(autoCheck: Boolean, mirrorPrefix: String) {
@@ -1118,9 +1145,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             updateMirrorPrefix = mirrorPrefix.trim(),
         )
         store.save(updated)
-        _ui.update {
+        _ui.update { it.copy(session = updated) }
+        _update.update {
             it.copy(
-                session = updated,
                 updateStatusBanner = "更新设置已保存",
                 updateErrorMessage = null,
             )
@@ -1130,7 +1157,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private fun installOrRequestPermission(apkFile: File) {
         val app = getApplication<Application>()
         if (!ApkInstaller.canRequestPackageInstalls(app)) {
-            _ui.update {
+            _update.update {
                 it.copy(
                     awaitingInstallPermission = true,
                     updateStatusBanner = "请先授予“允许安装未知应用”权限，返回后将自动继续安装",
@@ -1138,15 +1165,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 )
             }
             ApkInstaller.openUnknownAppSourcesSettings(app).onFailure { err ->
-                _ui.update { it.copy(updateErrorMessage = "无法跳转系统授权页：${err.message}") }
+                _update.update { it.copy(updateErrorMessage = "无法跳转系统授权页：${err.message}") }
             }
             return
         }
 
-        _ui.update { it.copy(awaitingInstallPermission = false) }
+        _update.update { it.copy(awaitingInstallPermission = false) }
         ApkInstaller.launchInstallApk(app, apkFile).fold(
             onSuccess = {
-                _ui.update {
+                _update.update {
                     it.copy(
                         updateStatusBanner = "已调起系统安装器，请按提示完成升级",
                         updateErrorMessage = null,
@@ -1154,7 +1181,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
             },
             onFailure = { err ->
-                _ui.update {
+                _update.update {
                     it.copy(updateErrorMessage = "调起系统安装器失败：${err.message}")
                 }
             },
@@ -1176,9 +1203,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 isLoggedIn = false,
                 session = cleared,
                 signLogs = cleared.signLogs,
-                availableUpdate = it.availableUpdate,
-                latestReleaseChecked = it.latestReleaseChecked,
-                downloadedApkPath = it.downloadedApkPath,
                 errorMessage = message,
             )
         }

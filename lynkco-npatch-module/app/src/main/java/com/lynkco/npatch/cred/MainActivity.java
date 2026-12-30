@@ -69,6 +69,7 @@ public class MainActivity extends Activity {
     private TextView tvCredCount;
     private TextView tvGuardInfo;
     private TextView tvCapturePill;
+    private TextView tvInjectPill;
     private Switch swEnabled;
     private Switch swGuard;
     private Switch swCapture;
@@ -257,6 +258,33 @@ public class MainActivity extends Activity {
         requestCaptureCard.addView(requestCaptureActions, requestCaptureActionsLp);
         root.addView(requestCaptureCard);
 
+        // Credential injection card
+        LinearLayout injectCard = card();
+        LinearLayout injectHeader = new LinearLayout(this);
+        injectHeader.setOrientation(LinearLayout.HORIZONTAL);
+        injectHeader.setGravity(Gravity.CENTER_VERTICAL);
+        injectHeader.addView(sectionTitle("凭证写入"),
+                new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        tvInjectPill = pill("未写入", COLOR_INK_TERTIARY, COLOR_SURFACE);
+        injectHeader.addView(tvInjectPill);
+        injectCard.addView(injectHeader);
+
+        TextView injectDesc = textView(
+                "粘贴 Session JSON 写入领克 App 的 UAA / GRIC 登录态；重启领克 App 后无需登录。",
+                12.5f, COLOR_INK_SECONDARY, Typeface.DEFAULT);
+        injectDesc.setLineSpacing(0, 1.4f);
+        injectDesc.setPadding(0, dp(10), 0, 0);
+        injectCard.addView(injectDesc);
+
+        Button btnInject = outlineButton("填写 / 写入凭证", 13.5f);
+        btnInject.setOnClickListener(v ->
+                startActivity(new Intent(this, InjectActivity.class)));
+        LinearLayout.LayoutParams injectLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(44));
+        injectLp.topMargin = dp(12);
+        injectCard.addView(btnInject, injectLp);
+        root.addView(injectCard);
+
         // Kiwi guard card
         LinearLayout guardCard = card();
         LinearLayout guardHeader = new LinearLayout(this);
@@ -330,6 +358,7 @@ public class MainActivity extends Activity {
         addStep(steps, 3, "返回本界面点击「刷新数据」查看结果；字段右侧「复制」可单独复制该项，底部「复制 JSON」可按 .lynkco_session.json 格式整体复制。");
         addStep(steps, 4, "「Kiwi 守卫」卡片可开关守卫，并可查看/编辑 kiwi_guard.js 脚本（保存在本 APP 内，重启领克 App 后生效）。");
         addStep(steps, 5, "「请求抓包」卡片可开关 OkHttp 请求记录；点击「查看抓包记录」查看 URL、请求头、请求体与响应，支持单字段复制及 cURL 导出。");
+        addStep(steps, 6, "「凭证写入」卡片可粘贴 Session JSON 直接写入领克 App 的 UAA / GRIC 登录态，写入后重启领克 App 即可免登录。");
         helpCard.addView(steps);
 
         helpCard.addView(helpLabel("写入位置"));
@@ -619,9 +648,43 @@ public class MainActivity extends Activity {
         swCapture.setChecked(captureEnabled);
         bindingCapture = false;
         refreshCapturePill();
+        refreshInjectPill();
 
         refreshStatus(enabled);
         refreshCreds();
+    }
+
+    private void refreshInjectPill() {
+        String json = CredStore.getInjectSessionJson(this);
+        boolean has = json != null && !json.trim().isEmpty();
+        if (!has) {
+            tvInjectPill.setText("未写入");
+            tvInjectPill.setTextColor(COLOR_INK_TERTIARY);
+            tvInjectPill.setBackground(rounded(COLOR_SURFACE, 20));
+            return;
+        }
+        long updated = CredStore.getInjectUpdatedAt(this);
+        long statusAt = CredStore.getInjectStatusAt(this);
+        boolean applied = false;
+        try {
+            JSONObject st = new JSONObject(CredStore.getInjectStatusJson(this));
+            applied = st.optBoolean("applied", false);
+        } catch (Throwable ignored) {
+        }
+        boolean hasReport = statusAt > 0 && statusAt >= updated;
+        if (hasReport && applied) {
+            tvInjectPill.setText("已注入");
+            tvInjectPill.setTextColor(COLOR_OK);
+            tvInjectPill.setBackground(rounded(COLOR_OK_TINT, 20));
+        } else if (hasReport) {
+            tvInjectPill.setText("注入失败");
+            tvInjectPill.setTextColor(COLOR_DANGER);
+            tvInjectPill.setBackground(rounded(0x12D93025, 20));
+        } else {
+            tvInjectPill.setText("待生效");
+            tvInjectPill.setTextColor(COLOR_WARN);
+            tvInjectPill.setBackground(rounded(COLOR_WARN_TINT, 20));
+        }
     }
 
     private void refreshCapturePill() {

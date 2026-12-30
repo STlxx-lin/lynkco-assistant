@@ -126,8 +126,8 @@ jobs:
       - name: Run Python offline selftests
         run: |
           set -euo pipefail
-          pip install -r requirements.txt -r lynkco-app/app/src/main/assets/github_template/requirements.txt
-          python lynkco_collect.py --selftest
+          pip install -r scripts/requirements.txt -r lynkco-app/app/src/main/assets/github_template/requirements.txt
+          python scripts/lynkco_collect.py --selftest
           python lynkco-app/app/src/main/assets/github_template/runner.py --selftest
 
       - name: Configure APK signing from repository secrets (optional)
@@ -149,8 +149,8 @@ jobs:
             } >> "$GITHUB_ENV"
             echo "Using persistent signing keystore from repository secrets."
           else
-            echo "SIGNING_MODE=ephemeral-debug-fallback" >> "$GITHUB_ENV"
-            echo "ANDROID_KEYSTORE_BASE64 secret not set; falling back to debug signing."
+            echo "::error::ANDROID_KEYSTORE_BASE64 secret is required for release builds; refusing to publish a debug-signed APK."
+            exit 1
           fi
 
       - name: Run Android unit tests and build release APK
@@ -158,7 +158,7 @@ jobs:
         run: |
           set -euo pipefail
           chmod +x gradlew
-          ./gradlew testDebugUnitTest assembleRelease --no-daemon
+          ./gradlew lintDebug testDebugUnitTest assembleRelease --no-daemon
 
       - name: Clean up temporary keystore
         if: always()
@@ -199,7 +199,7 @@ jobs:
             --apk-name "${APK_NAME}" \
             --sha256 "${SHA256}" \
             --repo "${GITHUB_REPOSITORY}" \
-            --changelog "CHANGELOG.md" \
+            --changelog "docs/CHANGELOG.md" \
             --output "dist/RELEASE_NOTES.md"
 
       - name: Create Tag and Publish GitHub Release

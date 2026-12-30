@@ -2,7 +2,7 @@
 
 NPatch / LSPosed 旧版 Xposed API 模块，作用域 `com.lynkco.customer`，用于提取领克 App 的登录凭据并合并写入 `lynkco_session.json`。
 
-> 完整重打包、安装、使用与排障说明见仓库根目录 [`NPATCH_GUIDE.md`](../NPATCH_GUIDE.md)。
+> 完整重打包、安装、使用与排障说明见仓库根目录 [`NPATCH_GUIDE.md`](../docs/NPATCH_GUIDE.md)。
 
 ## 输出文件
 
@@ -63,7 +63,7 @@ cd lynkco-npatch-module
 ./gradlew assembleRelease  # 发布构建（优先使用持久化签名，否则回退 debug 签名）
 ```
 
-产物：`app/build/outputs/apk/debug/app-debug.apk` / `app/build/outputs/apk/release/app-release.apk`（复制为 `lynkco-npatch-cred-v1.1.0.apk`）。
+产物：`app/build/outputs/apk/debug/app-debug.apk` / `app/build/outputs/apk/release/app-release.apk`（复制为 `lynkco-npatch-cred-v1.2.0.apk`）。
 
 `app/libs/xposed-api-stub.jar` 只是编译期桩（compileOnly），不会打进 APK；运行时使用 NPatch/Vector 提供的 `de.robv.android.xposed.*` 实现。
 
@@ -79,13 +79,14 @@ cd lynkco-npatch-module
 
 ## 使用
 
-安装 `lynkco-npatch-cred-v1.1.0.apk` 后桌面会出现独立应用「LynkCo凭证提取」，打开后包含：
+安装 `lynkco-npatch-cred-v1.2.0.apk` 后桌面会出现独立应用「LynkCo凭证提取」，打开后包含：
 
 - 模块状态卡片（是否已在目标进程加载、进程 / 最近心跳 / Hook、最近写入）
 - 捕获开关（可随时启用/停用，模块 2 秒内生效）
 - 当前凭证（UAA / GRIC token、设备号、账号、过期时间，按字段分行单行预览，每项右侧「复制」可单独复制完整值）
 - 底部固定操作栏：复制 JSON、刷新数据；卡片下方另有清空、打开 NPatch 管理器
 - 请求抓包卡片（见下，查看抓包记录 / 清空记录）
+- 凭证写入卡片（见下，粘贴 Session JSON 免登录注入）
 - Kiwi 守卫配置卡片（见下）
 - 使用说明（含写入位置与 adb 日志命令）
 
@@ -110,9 +111,20 @@ cd lynkco-npatch-module
 - **查看**：首页「查看抓包记录」进入列表页，点击条目查看 URL、请求头、请求体、响应头、响应体与错误；每个区块可单独复制，详情页支持「复制 cURL」。
 - **范围**：只抓 OkHttp 流量；WebView / WebSocket / `text/event-stream` / 二进制响应正文不记录。
 
+### 凭证写入（免登录）
+
+首页「凭证写入」卡片（`InjectActivity`）支持把 `.lynkco_session.json` 格式的会话保存到本 APP，由目标进程内的模块在领克 App 启动 / 重启时自动注入，无需验证码登录：
+
+- **支持字段**：`uaa_token` / `uaa_refresh_token`（必填），`uaa_device_id`、`account_id`、`gric_access_token`、`gric_refresh_token`、`gric_device_id`、`gric_user_id`，以及可选 `user_data`（或 `extra.user_data`）；兼容 `uaaToken` / `uaaRefreshToken` 等驼峰别名。
+- **UAA 注入**：反射调用 `SWUserSessionComponent.login(userInfo, new UserToken(accessToken, refreshToken))`，写入 `swx_user_data` MMKV（`user_token` / `user_data` 为 Base64 JSON）、更新内存登录态并触发登录事件。
+- **GRIC 注入**：写入 MMKV `MOD_LOGIN` 的 `MODULE_LOGIN_ACCESS_TOKEN` / `MODULE_LOGIN_REFRESH_TOKEN` / `MODULE_LOGIN_USER_ID`，并写入 `ONE_SDK_NETWORK` 的 `UUID`（`gric_device_id`，即 `X-DEVICE-ID` 请求头）。
+- **设备号与用户信息**：注入生效后 `DeviceIdObserver.getDeviceId()` 返回会话中的 `uaa_device_id`；模块自动缓存从 `saveUserInfo` / `login` / `getUserInfo` 捕获的 `user_data`，写入时若 JSON 未携带则自动合并，无缓存时用 `account_id` / `uaa_device_id` 生成最小用户信息。
+- **生效方式**：在注入页点击「写入并注入」后，模块每 2 秒通过 `get_config.inject_version` 检查变更并自动应用；重启领克 App 更稳妥。首页与注入页显示状态（未写入 / 待生效 / 已注入 / 注入失败）。
+- **注意**：「清除注入」只删除待注入配置，不会退出领克 App 当前登录态；会话若来自其他设备，模块会用会话内的 `uaa_device_id` / `gric_device_id` 覆盖设备号以匹配 token。
+
 步骤：
 
-1. 安装 `lynkco-npatch-cred-v1.1.0.apk`。
+1. 安装 `lynkco-npatch-cred-v1.2.0.apk`。
 2. 在 NPatch Manager 中启用模块「LynkCo凭证提取」，作用域勾选领克 App（`com.lynkco.customer`）。
 3. 打开领克 App，触发登录或任意需要登录的页面后，回到「LynkCo凭证提取」界面点刷新查看，或读取上面的 JSON 文件。
    - 若已登录，模块会在 App 读取持久化 token（`UserToken` / `SWUserSessionComponent`）或发出任意带 `token` / `authorization` 请求时自动捕获。
@@ -121,7 +133,7 @@ cd lynkco-npatch-module
 
 ```bash
 java -jar jar-v1.1.0-876-release.jar --embed -l 3 --hidelibs \
-  -m lynkco-npatch-cred-v1.1.0.apk -o out extracted/origin.apk
+  -m lynkco-npatch-cred-v1.2.0.apk -o out extracted/origin.apk
 ```
 
 ## Kiwi UniverseSecNo2 启动自杀拦截处理

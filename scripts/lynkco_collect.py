@@ -19,23 +19,23 @@
 
 常见用法:
     # 1. 从已 root 且已登录的无线 ADB 设备同步会话并立即采集一次
-    python lynkco_collect.py --adb-sync --adb-target 192.168.1.100:5555
+    python scripts/lynkco_collect.py --adb-sync --adb-target 192.168.1.100:5555
 
     # 2. 使用已保存的 .lynkco_session.json 采集（自动刷新过期 token 并换取 GRIC JWT）
-    python lynkco_collect.py
+    python scripts/lynkco_collect.py
 
     # 3. 一键幂等执行全套每日任务（安全签到 + 分享热爱 + 领地伙伴打卡 + 免费领券）
-    python lynkco_collect.py --daily
+    python scripts/lynkco_collect.py --daily
 
     # 4. 定时循环采集（每 300 秒一次，写入 JSON + 追加 CSV 指标记录）
-    python lynkco_collect.py --loop --interval 300
+    python scripts/lynkco_collect.py --loop --interval 300
 
     # 5. 手动导入 UAA token / refreshToken 或导出青龙面板变量格式
-    python lynkco_collect.py --token "bearer..." --refresh-token "bearer..."
-    python lynkco_collect.py --export-ql
+    python scripts/lynkco_collect.py --token "bearer..." --refresh-token "bearer..."
+    python scripts/lynkco_collect.py --export-ql
 
     # 6. 离线自检签名与 AES 算法（不发送网络请求）
-    python lynkco_collect.py --selftest
+    python scripts/lynkco_collect.py --selftest
 """
 
 from __future__ import annotations
@@ -122,8 +122,12 @@ GRIC_TO_BE_SIGNED_HEADERS = frozenset({
     "x-sales-platform",
 })
 
-DEFAULT_SESSION_FILE = Path(__file__).resolve().parent / ".lynkco_session.json"
-DEFAULT_OUT_DIR = Path(__file__).resolve().parent / "collected_data"
+# 脚本位于仓库 scripts/ 子目录时，默认会话与输出目录仍指向仓库根目录；
+# 在青龙面板（/ql/data/scripts）等独立环境运行时保持与脚本同目录。
+SCRIPT_DIR = Path(__file__).resolve().parent
+REPO_BASE = SCRIPT_DIR.parent if (SCRIPT_DIR.name == "scripts" and (SCRIPT_DIR.parent / "lynkco-app").is_dir()) else SCRIPT_DIR
+DEFAULT_SESSION_FILE = REPO_BASE / ".lynkco_session.json"
+DEFAULT_OUT_DIR = REPO_BASE / "collected_data"
 
 
 def _now_ms() -> int:

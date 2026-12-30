@@ -14,11 +14,11 @@
      - 请求头 `x-device-id` 及 JWT 载荷中的 `userId` / `deviceId` / `exp`
 
 常用用法：
-    python har_extract.py capture.har                       # 预览提取结果与域名分布
-    python har_extract.py capture.har --save-session        # 直接生成标准 .lynkco_session.json
-    python har_extract.py capture.har --export-ql           # 输出可直接粘贴到青龙面板 LYNKCO_ACCOUNTS 的 JSON
-    python har_extract.py capture.har --export-ql --ql-format hash --remark 主号
-    python har_extract.py --selftest                        # 离线自检提取逻辑
+    python scripts/har_extract.py capture.har                       # 预览提取结果与域名分布
+    python scripts/har_extract.py capture.har --save-session        # 直接生成标准 .lynkco_session.json
+    python scripts/har_extract.py capture.har --export-ql           # 输出可直接粘贴到青龙面板 LYNKCO_ACCOUNTS 的 JSON
+    python scripts/har_extract.py capture.har --export-ql --ql-format hash --remark 主号
+    python scripts/har_extract.py --selftest                        # 离线自检提取逻辑
 """
 
 from __future__ import annotations
@@ -35,7 +35,8 @@ import uuid
 from pathlib import Path
 from typing import Any
 
-BASE_DIR = Path(__file__).resolve().parent
+_SCRIPT_DIR = Path(__file__).resolve().parent
+BASE_DIR = _SCRIPT_DIR.parent if (_SCRIPT_DIR.name == "scripts" and (_SCRIPT_DIR.parent / "lynkco-app").is_dir()) else _SCRIPT_DIR
 TOKEN_FILE = str(BASE_DIR / ".lynkco_token")
 SESSION_FILE = BASE_DIR / ".lynkco_session.json"
 
@@ -372,9 +373,9 @@ def main() -> None:
         print(f"\n已写入标准会话文件：{out_path}")
         if has_uaa:
             print("现在可以直接运行：")
-            print("  python lynkco_sign.py")
-            print("  python lynkco_collect.py --daily")
-            print("  python har_extract.py <har> --export-ql")
+            print("  python scripts/lynkco_sign.py")
+            print("  python scripts/lynkco_collect.py --daily")
+            print("  python scripts/har_extract.py <har> --export-ql")
 
     if args.save:
         if not sess["uaa_token"]:

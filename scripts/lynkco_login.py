@@ -16,24 +16,24 @@
 
 常用示例：
   # 1) 查看极验 Geetest v4 配置
-  python lynkco_login.py --geetest-config
+  python scripts/lynkco_login.py --geetest-config
 
   # 2) 使用极验 4 字段 JSON 自动完成二次核验并发送短信
-  python lynkco_login.py --send-sms --mobile 138xxxxxxxx --gt-json '{"lotNumber":"...","passToken":"...","genTime":"...","captchaOutput":"..."}'
+  python scripts/lynkco_login.py --send-sms --mobile 138xxxxxxxx --gt-json '{"lotNumber":"...","passToken":"...","genTime":"...","captchaOutput":"..."}'
 
   # 3) 短信验证码登录（自动写入 .lynkco_session.json 与 .lynkco_token）
-  python lynkco_login.py --sms --mobile 138xxxxxxxx --code 123456
+  python scripts/lynkco_login.py --sms --mobile 138xxxxxxxx --code 123456
 
   # 4) 密码登录（新设备触发 untrusted.device 时自动提示改用短信登录）
-  python lynkco_login.py --pwd --mobile 138xxxxxxxx --password 你的密码 --gt-json gt.json
+  python scripts/lynkco_login.py --pwd --mobile 138xxxxxxxx --password 你的密码 --gt-json gt.json
 
   # 5) 校验或刷新已有会话 Token
-  python lynkco_login.py --check
-  python lynkco_login.py --refresh
+  python scripts/lynkco_login.py --check
+  python scripts/lynkco_login.py --refresh
 
   # 6) 导出为青龙面板 LYNKCO_ACCOUNTS 格式
-  python lynkco_login.py --export-ql
-  python lynkco_login.py --export-ql --ql-format hash --remark 主号
+  python scripts/lynkco_login.py --export-ql
+  python scripts/lynkco_login.py --export-ql --ql-format hash --remark 主号
 """
 
 from __future__ import annotations
@@ -66,7 +66,8 @@ DEFAULT_DEVICE_MODEL = "24122RKC7C"
 LOGIN_PWD_AES_KEY = b"db2139561c9fe068"
 LOGIN_PWD_AES_IV = b"db2139561c9fe068"
 
-BASE_DIR = Path(__file__).resolve().parent
+_SCRIPT_DIR = Path(__file__).resolve().parent
+BASE_DIR = _SCRIPT_DIR.parent if (_SCRIPT_DIR.name == "scripts" and (_SCRIPT_DIR.parent / "lynkco-app").is_dir()) else _SCRIPT_DIR
 TOKEN_FILE = str(BASE_DIR / ".lynkco_token")
 SESSION_FILE = BASE_DIR / ".lynkco_session.json"
 
@@ -479,15 +480,15 @@ def explain_slider() -> None:
 ────────────────────────────
 领克登录（发送短信 / 密码登录）需要先完成一次极验 Geetest v4 滑块并通过服务端二次校验：
   1) 获取极验配置：
-       python lynkco_login.py --geetest-config
+       python scripts/lynkco_login.py --geetest-config
   2) 推荐方式 A（最省事）：直接用手机安装本仓库的 Android 客户端 `lynkco-app`，
      内置官方极验 WebView 一键短信登录，随后在「设置 → 导出与维护」一键复制标准会话 JSON，
      即可直接用于 .lynkco_session.json、青龙面板 LYNKCO_ACCOUNTS 或 GitHub Actions。
   3) 方式 B（抓包/浏览器）：在浏览器或抓包工具中完成极验滑块，复制返回的 4 个字段：
        lotNumber / passToken / genTime / captchaOutput
      然后运行：
-       python lynkco_login.py --send-sms --mobile 138xxxxxxxx --gt-json gt.json
-       python lynkco_login.py --sms --mobile 138xxxxxxxx --code 123456
+       python scripts/lynkco_login.py --send-sms --mobile 138xxxxxxxx --gt-json gt.json
+       python scripts/lynkco_login.py --sms --mobile 138xxxxxxxx --code 123456
 """)
 
 
@@ -587,7 +588,7 @@ def main() -> None:
         _, r = c.user_info(token)
         print(json.dumps(r, ensure_ascii=False)[:500])
         ok = str(r.get("code")) in ("success", "200")
-        print("token 有效" if ok else "token 无效或已过期（可尝试 python lynkco_login.py --refresh）")
+        print("token 有效" if ok else "token 无效或已过期（可尝试 python scripts/lynkco_login.py --refresh）")
         sys.exit(0 if ok else 1)
 
     # ---- 刷新 token
@@ -634,7 +635,7 @@ def main() -> None:
         print(f"[{http}] {json.dumps(r, ensure_ascii=False)[:500]}")
         if str(r.get("code")) in ("success", "200"):
             print("\n短信已发送，收到验证码后运行：")
-            print(f"  python lynkco_login.py --sms --mobile {args.mobile} --code <验证码>")
+            print(f"  python scripts/lynkco_login.py --sms --mobile {args.mobile} --code <验证码>")
             return
         sys.exit(1)
 
@@ -670,9 +671,9 @@ def main() -> None:
         print(f"\n登录成功，已保存到 {args.session}（同时兼容 {TOKEN_FILE}）")
         print(f"accessToken: {token[:24]}...")
         print("\n下一步可用命令：")
-        print("  python lynkco_sign.py                 # 立即签到")
-        print("  python lynkco_collect.py --daily      # 执行全套每日任务")
-        print("  python lynkco_login.py --export-ql    # 导出青龙面板环境变量")
+        print("  python scripts/lynkco_sign.py                 # 立即签到")
+        print("  python scripts/lynkco_collect.py --daily      # 执行全套每日任务")
+        print("  python scripts/lynkco_login.py --export-ql    # 导出青龙面板环境变量")
         return
 
     # ---- 密码登录

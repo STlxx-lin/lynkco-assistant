@@ -15,12 +15,12 @@
   4) 兼容旧版 .lynkco_token
 
 常用用法：
-    python lynkco_sign.py                        # 查状态 + 自动续期 + 原生安全签到
-    python lynkco_sign.py --status               # 仅查今日状态与连续签到天数
-    python lynkco_sign.py --calendar             # 查看本月签到日历与漏签日期
-    python lynkco_sign.py --supplement 2026-12-10 # 消耗补签卡对指定日期补签
-    python lynkco_sign.py --debug                # 打印签名串和完整响应
-    python lynkco_sign.py --selftest             # 离线自检 H5/原生/KeyVault 签名实现
+    python scripts/lynkco_sign.py                        # 查状态 + 自动续期 + 原生安全签到
+    python scripts/lynkco_sign.py --status               # 仅查今日状态与连续签到天数
+    python scripts/lynkco_sign.py --calendar             # 查看本月签到日历与漏签日期
+    python scripts/lynkco_sign.py --supplement 2026-12-10 # 消耗补签卡对指定日期补签
+    python scripts/lynkco_sign.py --debug                # 打印签名串和完整响应
+    python scripts/lynkco_sign.py --selftest             # 离线自检 H5/原生/KeyVault 签名实现
 """
 
 from __future__ import annotations
@@ -91,8 +91,11 @@ P_CONTINUE = "/up/api/v1/userReward/getContinueDaysAndSignCard"
 P_TASK_LIST = "/up/api/v1/userReward/getTaskList"
 P_TIP_CFG = "/up/api/v1/userSignTip/getTipConfig"
 
-DEFAULT_SESSION_FILE = Path(__file__).resolve().parent / ".lynkco_session.json"
-DEFAULT_TOKEN_FILE = Path(__file__).resolve().parent / ".lynkco_token"
+# 脚本位于仓库 scripts/ 子目录时沿用仓库根目录的会话文件；独立运行时使用脚本所在目录。
+_SCRIPT_DIR = Path(__file__).resolve().parent
+_BASE_DIR = _SCRIPT_DIR.parent if (_SCRIPT_DIR.name == "scripts" and (_SCRIPT_DIR.parent / "lynkco-app").is_dir()) else _SCRIPT_DIR
+DEFAULT_SESSION_FILE = _BASE_DIR / ".lynkco_session.json"
+DEFAULT_TOKEN_FILE = _BASE_DIR / ".lynkco_token"
 
 
 # ---------------------------------------------------------------- 签名
@@ -678,9 +681,9 @@ def main() -> None:
     )
     if not token and not refresh_tok:
         print("缺少 accessToken。可选方式：", file=sys.stderr)
-        print("  1) python lynkco_login.py --sms --mobile 138xxxx   先登录生成 .lynkco_session.json", file=sys.stderr)
+        print("  1) python scripts/lynkco_login.py --sms --mobile 138xxxx   先登录生成 .lynkco_session.json", file=sys.stderr)
         print("  2) export LYNKCO_TOKEN='你的token'", file=sys.stderr)
-        print("  3) python lynkco_sign.py --token '你的token'", file=sys.stderr)
+        print("  3) python scripts/lynkco_sign.py --token '你的token'", file=sys.stderr)
         sys.exit(2)
 
     c = LynkCoClient(
@@ -698,7 +701,7 @@ def main() -> None:
     # 尝试校验并在过期时自动刷新 UAA Token
     if not c.ensure_token():
         print("[登录态失效] accessToken 无效或已过期，且自动续期失败。")
-        print("→ 请运行 python lynkco_login.py 重新登录，或从领克签到助手 App 重新导出会话。")
+        print("→ 请运行 python scripts/lynkco_login.py 重新登录，或从领克签到助手 App 重新导出会话。")
         sys.exit(1)
     if c.token_mutated:
         persist_refreshed(c, orig_obj, src_file)

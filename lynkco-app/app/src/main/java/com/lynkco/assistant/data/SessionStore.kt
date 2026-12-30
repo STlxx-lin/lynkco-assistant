@@ -169,6 +169,8 @@ class SessionStore(context: Context) {
             put("autoCommentEnabled", s.autoCommentEnabled)
             put("autoCommentLines", s.autoCommentLines)
             put("lastAutoCommentDate", s.lastAutoCommentDate)
+            put("themeMode", s.themeMode)
+            put("lastCloudRunUrl", s.lastCloudRunUrl)
         }.toString()
     }
 
@@ -231,6 +233,8 @@ class SessionStore(context: Context) {
             autoCommentEnabled = obj.optBoolean("autoCommentEnabled", false),
             autoCommentLines = obj.optString("autoCommentLines"),
             lastAutoCommentDate = obj.optString("lastAutoCommentDate"),
+            themeMode = obj.optString("themeMode").ifBlank { ThemeMode.SYSTEM.code },
+            lastCloudRunUrl = obj.optString("lastCloudRunUrl"),
         )
     }
 

@@ -28,6 +28,12 @@
             android:label="请求抓包"
             android:parentActivityName=".MainActivity" />
 
+        <activity
+            android:name=".InjectActivity"
+            android:exported="false"
+            android:label="写入凭证"
+            android:parentActivityName=".MainActivity" />
+
         <provider
             android:name=".CredentialProvider"
             android:authorities="com.lynkco.npatch.cred.creds"
@@ -47,7 +53,7 @@
             android:value="lynkco-tools" />
         <meta-data
             android:name="xposedversion"
-            android:value="1.1.0" />
+            android:value="1.2.0" />
         <meta-data
             android:name="xposedscope"
             android:value="com.lynkco.customer" />

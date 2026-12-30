@@ -12,6 +12,9 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -20,14 +23,17 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -52,17 +58,20 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -70,6 +79,7 @@ import com.lynkco.assistant.BuildConfig
 import com.lynkco.assistant.crypto.LynkCoCrypto
 import com.lynkco.assistant.data.LynkCoSession
 import com.lynkco.assistant.data.NotifyChannelType
+import com.lynkco.assistant.data.ThemeMode
 import com.lynkco.assistant.network.GitHubSecretsClient
 import com.lynkco.assistant.ui.components.BrandMark
 import com.lynkco.assistant.ui.components.ButtonVariant
@@ -78,13 +88,21 @@ import com.lynkco.assistant.ui.components.GalleryButton
 import com.lynkco.assistant.ui.components.GalleryHairline
 import com.lynkco.assistant.ui.components.GalleryIconButton
 import com.lynkco.assistant.ui.components.GalleryInlineAlert
+import com.lynkco.assistant.ui.components.GallerySegmentedControl
 import com.lynkco.assistant.ui.components.GallerySurface
 import com.lynkco.assistant.ui.components.GallerySwitch
 import com.lynkco.assistant.ui.components.GalleryTextField
+import com.lynkco.assistant.ui.components.GalleryVisibilityToggle
 import com.lynkco.assistant.ui.components.GalleryToastHost
+import com.lynkco.assistant.ui.theme.GalleryCardPadding
 import com.lynkco.assistant.ui.theme.GalleryColors
-import com.lynkco.assistant.ui.theme.GalleryHorizontalPadding
+import com.lynkco.assistant.ui.theme.GalleryContentMaxWidth
+import com.lynkco.assistant.ui.theme.GalleryMinTouchTarget
+import com.lynkco.assistant.ui.theme.GallerySectionGap
+import com.lynkco.assistant.ui.theme.GallerySpacing
+import com.lynkco.assistant.ui.theme.GalleryType
 import com.lynkco.assistant.ui.theme.RamsEasing
+import com.lynkco.assistant.ui.theme.rememberGalleryHorizontalPadding
 import com.lynkco.assistant.ui.theme.tnum
 import kotlinx.coroutines.launch
 import org.json.JSONObject
@@ -100,12 +118,15 @@ enum class SettingsSubpage(val title: String, val editable: Boolean) {
     CREDENTIALS("会话凭据", false),
     EXPORT("导出与维护", false),
     ABOUT("关于", true),
+    APPEARANCE("外观模式", false),
 }
 
 @Composable
 fun SettingsScreen(
     state: MainUiState,
+    updateState: UpdateUiState,
     initialSubpage: SettingsSubpage? = null,
+    onClearStatusBanner: () -> Unit,
     onBack: () -> Unit,
     onSaveCloudConfig: (
         repo: String,
@@ -131,6 +152,7 @@ fun SettingsScreen(
     ) -> Unit,
     onSavePushConfig: (channel: String, target: String, extra: String) -> Unit,
     onSaveUpdateSettings: (autoCheck: Boolean, mirrorPrefix: String) -> Unit,
+    onThemeModeChange: (ThemeMode) -> Unit,
     onCheckAppUpdate: () -> Unit,
     onOpenUpdateSheet: () -> Unit,
     onOpenReleaseBrowser: () -> Unit,
@@ -139,45 +161,51 @@ fun SettingsScreen(
     onSyncToGitHub: () -> Unit,
     onTriggerGitHubAction: () -> Unit,
     onCheckLatestGitHubRun: () -> Unit,
+    onOpenCloudRun: () -> Unit,
+    onSendTestNotification: () -> Unit,
     onLogout: () -> Unit,
 ) {
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
+    val horizontalPadding = rememberGalleryHorizontalPadding()
 
-    var currentSub by remember(initialSubpage) { mutableStateOf(initialSubpage) }
-    var showSecrets by remember { mutableStateOf(false) }
+    var currentSub by rememberSaveable(initialSubpage) { mutableStateOf(initialSubpage) }
+    var showSecrets by rememberSaveable { mutableStateOf(false) }
     var showLogoutSheet by remember { mutableStateOf(false) }
 
     val session = state.session
 
     // Draft states per editable subpage (reset cleanly whenever entering a subpage or backing out without save)
-    var repo by remember { mutableStateOf(session.githubRepo) }
-    var pat by remember { mutableStateOf(session.githubPat) }
-    var secretName by remember { mutableStateOf(session.githubSecretName.ifBlank { "LYNKCO_SESSION" }) }
-    var workflowFile by remember { mutableStateOf(session.githubWorkflowFile.ifBlank { "daily_checkin.yml" }) }
-    var apiBase by remember { mutableStateOf(session.githubApiBaseUrl.ifBlank { "https://api.github.com" }) }
-    var syncPat by remember { mutableStateOf(session.githubSyncPat) }
-    var autoSyncOnLogin by remember { mutableStateOf(session.githubAutoSyncOnLogin) }
-    var pollEnabled by remember { mutableStateOf(session.githubPollEnabled) }
+    var repo by rememberSaveable { mutableStateOf(session.githubRepo) }
+    var pat by rememberSaveable { mutableStateOf(session.githubPat) }
+    var secretName by rememberSaveable { mutableStateOf(session.githubSecretName.ifBlank { "LYNKCO_SESSION" }) }
+    var workflowFile by rememberSaveable { mutableStateOf(session.githubWorkflowFile.ifBlank { "daily_checkin.yml" }) }
+    var apiBase by rememberSaveable { mutableStateOf(session.githubApiBaseUrl.ifBlank { "https://api.github.com" }) }
+    var syncPat by rememberSaveable { mutableStateOf(session.githubSyncPat) }
+    var autoSyncOnLogin by rememberSaveable { mutableStateOf(session.githubAutoSyncOnLogin) }
+    var pollEnabled by rememberSaveable { mutableStateOf(session.githubPollEnabled) }
 
-    var localEnabled by remember { mutableStateOf(session.autoSignEnabled) }
-    var localH by remember { mutableStateOf("%02d".format(session.autoSignHour)) }
-    var localM by remember { mutableStateOf("%02d".format(session.autoSignMinute)) }
-    var cloudH by remember { mutableStateOf("%02d".format(session.githubPrimaryHour)) }
-    var cloudM by remember { mutableStateOf("%02d".format(session.githubPrimaryMinute)) }
-    var backupEnabled by remember { mutableStateOf(session.githubBackupEnabled) }
-    var backupH by remember { mutableStateOf("%02d".format(session.githubBackupHour)) }
-    var backupM by remember { mutableStateOf("%02d".format(session.githubBackupMinute)) }
-    var autoCommentEnabled by remember { mutableStateOf(session.autoCommentEnabled) }
-    var autoCommentLines by remember { mutableStateOf(session.autoCommentLines) }
+    var localEnabled by rememberSaveable { mutableStateOf(session.autoSignEnabled) }
+    var localH by rememberSaveable { mutableStateOf("%02d".format(session.autoSignHour)) }
+    var localM by rememberSaveable { mutableStateOf("%02d".format(session.autoSignMinute)) }
+    var cloudH by rememberSaveable { mutableStateOf("%02d".format(session.githubPrimaryHour)) }
+    var cloudM by rememberSaveable { mutableStateOf("%02d".format(session.githubPrimaryMinute)) }
+    var backupEnabled by rememberSaveable { mutableStateOf(session.githubBackupEnabled) }
+    var backupH by rememberSaveable { mutableStateOf("%02d".format(session.githubBackupHour)) }
+    var backupM by rememberSaveable { mutableStateOf("%02d".format(session.githubBackupMinute)) }
+    var autoCommentEnabled by rememberSaveable { mutableStateOf(session.autoCommentEnabled) }
+    var autoCommentLines by rememberSaveable { mutableStateOf(session.autoCommentLines) }
 
-    var pushChannel by remember { mutableStateOf(NotifyChannelType.fromCode(session.notifyChannel)) }
-    var pushTarget by remember { mutableStateOf(session.notifyTarget) }
-    var pushExtra by remember { mutableStateOf(session.notifyExtra) }
+    // 枚举以稳定字符串 code 保存，支持 Activity 重建/旋转后恢复草稿
+    var pushChannelCode by rememberSaveable {
+        mutableStateOf(NotifyChannelType.fromCode(session.notifyChannel).code)
+    }
+    var pushTarget by rememberSaveable { mutableStateOf(session.notifyTarget) }
+    var pushExtra by rememberSaveable { mutableStateOf(session.notifyExtra) }
 
-    var autoCheckUpdate by remember { mutableStateOf(session.autoCheckUpdate) }
-    var updateMirrorPrefix by remember { mutableStateOf(session.updateMirrorPrefix) }
+    var autoCheckUpdate by rememberSaveable { mutableStateOf(session.autoCheckUpdate) }
+    var updateMirrorPrefix by rememberSaveable { mutableStateOf(session.updateMirrorPrefix) }
 
     fun hydrateDraftsFromSession() {
         repo = session.githubRepo
@@ -200,7 +228,7 @@ fun SettingsScreen(
         autoCommentEnabled = session.autoCommentEnabled
         autoCommentLines = session.autoCommentLines
 
-        pushChannel = NotifyChannelType.fromCode(session.notifyChannel)
+        pushChannelCode = NotifyChannelType.fromCode(session.notifyChannel).code
         pushTarget = session.notifyTarget
         pushExtra = session.notifyExtra
 
@@ -208,14 +236,19 @@ fun SettingsScreen(
         updateMirrorPrefix = session.updateMirrorPrefix
     }
 
-    LaunchedEffect(currentSub, session) {
-        hydrateDraftsFromSession()
-    }
-
     fun showToast(msg: String) {
         scope.launch {
             snackbarHostState.currentSnackbarData?.dismiss()
             snackbarHostState.showSnackbar(msg)
+        }
+    }
+
+    // 设置页内消费全局状态条，避免返回工作台后重复弹出旧提示
+    LaunchedEffect(state.statusBanner) {
+        val msg = state.statusBanner
+        if (!msg.isNullOrBlank()) {
+            onClearStatusBanner()
+            showToast(msg)
         }
     }
 
@@ -263,13 +296,11 @@ fun SettingsScreen(
                     autoCommentEnabled,
                     autoCommentLines,
                 )
-                showToast("定时策略已保存")
                 currentSub = null
             }
 
             SettingsSubpage.PUSH -> {
-                onSavePushConfig(pushChannel.code, pushTarget, pushExtra)
-                showToast("结果推送配置已保存")
+                onSavePushConfig(pushChannelCode, pushTarget, pushExtra)
                 currentSub = null
             }
 
@@ -318,8 +349,13 @@ fun SettingsScreen(
             .fillMaxSize()
             .background(GalleryColors.Background)
             .imePadding(),
+        contentAlignment = Alignment.TopCenter,
     ) {
-        Column(modifier = Modifier.fillMaxSize()) {
+        Column(
+            modifier = Modifier
+                .widthIn(max = GalleryContentMaxWidth)
+                .fillMaxSize(),
+        ) {
             // Sticky pure-white settings topbar
             Column(
                 modifier = Modifier
@@ -330,10 +366,10 @@ fun SettingsScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(56.dp)
-                        .padding(start = 12.dp, end = 16.dp),
+                        .heightIn(min = 56.dp)
+                        .padding(start = GallerySpacing.s12, end = GallerySpacing.s16),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(GallerySpacing.s6),
                 ) {
                     GalleryIconButton(
                         icon = Icons.AutoMirrored.Rounded.ArrowBack,
@@ -342,7 +378,7 @@ fun SettingsScreen(
                     )
                     Text(
                         text = currentSub?.title ?: "设置与凭据",
-                        style = MaterialTheme.typography.titleMedium.copy(fontSize = 17.sp),
+                        style = GalleryType.titleL,
                         color = GalleryColors.Ink,
                         modifier = Modifier.weight(1f),
                         maxLines = 1,
@@ -360,17 +396,20 @@ fun SettingsScreen(
                     } else if (currentSub?.editable == true) {
                         Box(
                             modifier = Modifier
+                                .defaultMinSize(minWidth = 48.dp, minHeight = GalleryMinTouchTarget)
                                 .clip(RoundedCornerShape(8.dp))
                                 .clickable(
                                     interactionSource = remember { MutableInteractionSource() },
                                     indication = null,
+                                    role = Role.Button,
+                                    onClickLabel = "保存",
                                     onClick = ::handleSaveAndClose,
                                 )
                                 .padding(horizontal = 8.dp, vertical = 8.dp),
                         ) {
                             Text(
                                 text = "保存",
-                                style = MaterialTheme.typography.labelLarge.copy(fontSize = 15.sp),
+                                style = GalleryType.titleS,
                                 color = GalleryColors.Accent,
                             )
                         }
@@ -391,6 +430,7 @@ fun SettingsScreen(
                 if (sub == null) {
                     SettingsDirectory(
                         state = state,
+                        updateState = updateState,
                         onOpenSub = { target ->
                             hydrateDraftsFromSession()
                             currentSub = target
@@ -404,15 +444,16 @@ fun SettingsScreen(
                             .fillMaxSize()
                             .verticalScroll(rememberScrollState())
                             .navigationBarsPadding()
-                            .padding(horizontal = GalleryHorizontalPadding)
-                            .padding(top = 20.dp, bottom = 44.dp),
-                        verticalArrangement = Arrangement.spacedBy(20.dp),
+                            .padding(horizontal = horizontalPadding)
+                            .padding(top = GallerySectionGap, bottom = GallerySpacing.s32),
+                        verticalArrangement = Arrangement.spacedBy(GallerySectionGap),
                     ) {
                         when (sub) {
                             SettingsSubpage.CLOUD -> CloudSubpage(
                                 session = session,
                                 isSyncing = state.isGitHubSyncing,
                                 banner = state.githubSyncBanner,
+                                onOpenCloudRun = onOpenCloudRun,
                                 repo = repo,
                                 onRepoChange = { repo = it },
                                 pat = pat,
@@ -470,19 +511,17 @@ fun SettingsScreen(
                                 onAutoCommentEnabledChange = { autoCommentEnabled = it },
                                 autoCommentLines = autoCommentLines,
                                 onAutoCommentLinesChange = { autoCommentLines = it },
-                                onRunWorkerNow = {
-                                    onRunWorkerNow()
-                                    showToast("已开始在后台执行本地签到")
-                                },
+                                onRunWorkerNow = onRunWorkerNow,
                             )
 
                             SettingsSubpage.PUSH -> PushSubpage(
-                                selected = pushChannel,
-                                onSelect = { pushChannel = it },
+                                selected = NotifyChannelType.fromCode(pushChannelCode),
+                                onSelect = { pushChannelCode = it.code },
                                 target = pushTarget,
                                 onTargetChange = { pushTarget = it },
                                 extra = pushExtra,
                                 onExtraChange = { pushExtra = it },
+                                onSendTestNotification = onSendTestNotification,
                             )
 
                             SettingsSubpage.ACCOUNT -> AccountVehicleSubpage(
@@ -502,8 +541,14 @@ fun SettingsScreen(
                                 onLogoutClick = { showLogoutSheet = true },
                             )
 
+                            SettingsSubpage.APPEARANCE -> AppearanceSubpage(
+                                themeMode = ThemeMode.fromCode(session.themeMode),
+                                onThemeModeChange = onThemeModeChange,
+                            )
+
                             SettingsSubpage.ABOUT -> AboutSubpage(
                                 state = state,
+                                updateState = updateState,
                                 autoCheckUpdate = autoCheckUpdate,
                                 onAutoCheckUpdateChange = { autoCheckUpdate = it },
                                 mirrorPrefix = updateMirrorPrefix,
@@ -526,7 +571,7 @@ fun SettingsScreen(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .navigationBarsPadding()
-                .padding(bottom = 28.dp),
+                .padding(bottom = GallerySpacing.s24),
         )
     }
 }
@@ -536,32 +581,34 @@ fun SettingsScreen(
 @Composable
 private fun SettingsDirectory(
     state: MainUiState,
+    updateState: UpdateUiState,
     onOpenSub: (SettingsSubpage) -> Unit,
     onCheckAppUpdate: () -> Unit,
     onOpenUpdateSheet: () -> Unit,
 ) {
     val s = state.session
+    val horizontalPadding = rememberGalleryHorizontalPadding()
     val cloudSummary = if (s.githubRepo.isNotBlank() && s.githubPat.isNotBlank()) "已配置" else "未配置"
     val timerSummary = if (s.autoSignEnabled) "%02d:%02d".format(s.autoSignHour, s.autoSignMinute) else "已关闭"
     val pushSummary = NotifyChannelType.fromCode(s.notifyChannel).label.substringBefore(" (")
     val plateSummary = state.dashboard?.vehicles?.firstOrNull()?.first?.plateNo?.ifBlank { "" }.orEmpty()
-    val avail = state.availableUpdate
+    val avail = updateState.availableUpdate
 
     Column(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
             .navigationBarsPadding()
-            .padding(horizontal = GalleryHorizontalPadding)
-            .padding(top = 22.dp, bottom = 44.dp),
-        verticalArrangement = Arrangement.spacedBy(26.dp),
+            .padding(horizontal = horizontalPadding)
+            .padding(top = GallerySectionGap, bottom = GallerySpacing.s32),
+        verticalArrangement = Arrangement.spacedBy(GallerySpacing.s24),
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(GallerySpacing.s12)) {
             Text(
                 text = "签到与通知",
-                style = MaterialTheme.typography.bodySmall,
+                style = GalleryType.bodyS,
                 color = GalleryColors.InkSecondary,
-                modifier = Modifier.padding(start = 4.dp),
+                modifier = Modifier.padding(start = GallerySpacing.s4),
             )
             GallerySurface {
                 DirectoryRow("云端自动签到", cloudSummary) { onOpenSub(SettingsSubpage.CLOUD) }
@@ -572,12 +619,12 @@ private fun SettingsDirectory(
             }
         }
 
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(GallerySpacing.s12)) {
             Text(
                 text = "账号与数据",
-                style = MaterialTheme.typography.bodySmall,
+                style = GalleryType.bodyS,
                 color = GalleryColors.InkSecondary,
-                modifier = Modifier.padding(start = 4.dp),
+                modifier = Modifier.padding(start = GallerySpacing.s4),
             )
             GallerySurface {
                 DirectoryRow("账号与车辆", plateSummary) { onOpenSub(SettingsSubpage.ACCOUNT) }
@@ -588,47 +635,63 @@ private fun SettingsDirectory(
             }
         }
 
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(GallerySpacing.s12)) {
+            Text(
+                text = "显示",
+                style = GalleryType.bodyS,
+                color = GalleryColors.InkSecondary,
+                modifier = Modifier.padding(start = GallerySpacing.s4),
+            )
+            GallerySurface {
+                DirectoryRow("外观模式", themeModeLabel(ThemeMode.fromCode(s.themeMode))) {
+                    onOpenSub(SettingsSubpage.APPEARANCE)
+                }
+            }
+        }
+
+        Column(verticalArrangement = Arrangement.spacedBy(GallerySpacing.s12)) {
             Text(
                 text = "关于",
-                style = MaterialTheme.typography.bodySmall,
+                style = GalleryType.bodyS,
                 color = GalleryColors.InkSecondary,
-                modifier = Modifier.padding(start = 4.dp),
+                modifier = Modifier.padding(start = GallerySpacing.s4),
             )
             GallerySurface {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 18.dp, vertical = 14.dp),
+                        .padding(horizontal = GalleryCardPadding, vertical = 14.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(GallerySpacing.s12),
                 ) {
                     BrandMark(size = 36.dp)
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = "领克签到助手",
-                            style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
+                            style = GalleryType.bodyL.copy(fontWeight = FontWeight.Medium),
                             color = GalleryColors.Ink,
                             maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
                             text = "版本 v${BuildConfig.VERSION_NAME} (build ${BuildConfig.VERSION_CODE})",
-                            style = MaterialTheme.typography.bodySmall.tnum(),
+                            style = GalleryType.bodyS.tnum(),
                             color = GalleryColors.InkSecondary,
                             maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                     GalleryButton(
                         text = when {
                             avail != null -> "更新 ${avail.tagName}"
-                            state.isCheckingUpdate -> "检查中"
+                            updateState.isCheckingUpdate -> "检查中"
                             else -> "检查更新"
                         },
                         onClick = {
                             if (avail != null) onOpenUpdateSheet() else onCheckAppUpdate()
                         },
-                        loading = state.isCheckingUpdate,
+                        loading = updateState.isCheckingUpdate,
                         variant = if (avail != null) ButtonVariant.ACCENT else ButtonVariant.INK,
                         compact = true,
                     )
@@ -640,14 +703,18 @@ private fun SettingsDirectory(
                     valueColor = if (avail != null) GalleryColors.Accent else GalleryColors.InkSecondary,
                 ) { onOpenSub(SettingsSubpage.ABOUT) }
             }
-            if (!state.updateErrorMessage.isNullOrBlank()) {
-                GalleryInlineAlert(message = state.updateErrorMessage)
-            } else if (!state.updateStatusBanner.isNullOrBlank()) {
+            if (!updateState.updateErrorMessage.isNullOrBlank()) {
+                GalleryInlineAlert(
+                    message = updateState.updateErrorMessage,
+                    actionLabel = "重试",
+                    onAction = onCheckAppUpdate,
+                )
+            } else if (!updateState.updateStatusBanner.isNullOrBlank()) {
                 Text(
-                    text = state.updateStatusBanner,
-                    style = MaterialTheme.typography.bodySmall,
+                    text = updateState.updateStatusBanner,
+                    style = GalleryType.bodyS,
                     color = GalleryColors.InkSecondary,
-                    modifier = Modifier.padding(start = 4.dp),
+                    modifier = Modifier.padding(start = GallerySpacing.s4),
                 )
             }
         }
@@ -664,24 +731,26 @@ private fun DirectoryRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(horizontal = 18.dp, vertical = 16.dp),
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = GalleryCardPadding, vertical = GallerySpacing.s16),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        horizontalArrangement = Arrangement.spacedBy(GallerySpacing.s12),
     ) {
         Text(
             text = title,
-            style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
+            style = GalleryType.bodyL.copy(fontWeight = FontWeight.Medium),
             color = GalleryColors.Ink,
             modifier = Modifier.weight(1f),
         )
         if (value.isNotBlank()) {
             Text(
                 text = value,
-                style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp).tnum(),
+                style = GalleryType.bodyS.tnum(),
                 color = valueColor,
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.End,
+                modifier = Modifier.weight(1f, fill = false),
             )
         }
         Icon(
@@ -700,6 +769,7 @@ private fun CloudSubpage(
     session: LynkCoSession,
     isSyncing: Boolean,
     banner: String?,
+    onOpenCloudRun: () -> Unit,
     repo: String,
     onRepoChange: (String) -> Unit,
     pat: String,
@@ -744,6 +814,16 @@ private fun CloudSubpage(
         style = MaterialTheme.typography.bodySmall.tnum(),
         color = GalleryColors.InkSecondary,
     )
+
+    if (session.lastCloudRunUrl.isNotBlank()) {
+        GalleryButton(
+            text = "在 GitHub 查看最近一次运行",
+            onClick = onOpenCloudRun,
+            variant = ButtonVariant.SURFACE,
+            compact = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
 
     if (!banner.isNullOrBlank()) {
         val isErr = banner.contains("失败") || banner.contains("异常")
@@ -810,21 +890,11 @@ private fun CloudSubpage(
         visualTransformation = if (patVisible) VisualTransformation.None else PasswordVisualTransformation(),
         monospace = true,
         trailing = {
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(8.dp))
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                    ) { patVisible = !patVisible }
-                    .padding(horizontal = 10.dp, vertical = 8.dp),
-            ) {
-                Text(
-                    text = if (patVisible) "隐藏" else "显示",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = GalleryColors.InkSecondary,
-                )
-            }
+            GalleryVisibilityToggle(
+                visible = patVisible,
+                onToggle = { patVisible = !patVisible },
+                contentDescription = if (patVisible) "隐藏 PAT" else "显示 PAT",
+            )
         },
     )
 
@@ -902,9 +972,9 @@ private fun CloudStepRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 14.dp),
+            .padding(horizontal = GalleryCardPadding, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(GallerySpacing.s12),
     ) {
         Box(
             modifier = Modifier
@@ -916,14 +986,14 @@ private fun CloudStepRow(
         ) {
             Text(
                 text = number,
-                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold).tnum(),
+                style = GalleryType.labelM.copy(fontWeight = FontWeight.SemiBold).tnum(),
                 color = GalleryColors.Ink,
             )
         }
         Column(modifier = Modifier.weight(1f)) {
-            Text(text = title, style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium), color = GalleryColors.Ink)
+            Text(text = title, style = GalleryType.bodyL.copy(fontWeight = FontWeight.Medium), color = GalleryColors.Ink)
             Spacer(modifier = Modifier.height(2.dp))
-            Text(text = meta, style = MaterialTheme.typography.bodySmall, color = GalleryColors.InkSecondary)
+            Text(text = meta, style = GalleryType.bodyS, color = GalleryColors.InkSecondary)
         }
         Box(
             modifier = Modifier
@@ -931,11 +1001,11 @@ private fun CloudStepRow(
                 .background(GalleryColors.Background)
                 .border(1.dp, GalleryColors.Border, CircleShape)
                 .clickable(enabled = !busy, onClick = onRun)
-                .padding(horizontal = 14.dp, vertical = 7.dp),
+                .padding(horizontal = 14.dp, vertical = GallerySpacing.s8),
         ) {
             Text(
                 text = if (busy) "执行中" else "执行",
-                style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp),
+                style = GalleryType.bodyS.copy(fontWeight = FontWeight.SemiBold),
                 color = if (busy) GalleryColors.InkSecondary else GalleryColors.Ink,
             )
         }
@@ -1132,6 +1202,7 @@ private fun PushSubpage(
     onTargetChange: (String) -> Unit,
     extra: String,
     onExtraChange: (String) -> Unit,
+    onSendTestNotification: () -> Unit,
 ) {
     var targetVisible by remember { mutableStateOf(false) }
 
@@ -1141,7 +1212,21 @@ private fun PushSubpage(
         color = GalleryColors.InkSecondary,
     )
 
+    GalleryButton(
+        text = "发送测试通知",
+        onClick = onSendTestNotification,
+        variant = ButtonVariant.SURFACE,
+        compact = true,
+        modifier = Modifier.fillMaxWidth(),
+    )
+    Text(
+        text = "仅测试本机 Android 通知通道，不依赖 GitHub 推送配置；如通知权限未授予会提示先授权。",
+        style = GalleryType.bodyS,
+        color = GalleryColors.InkSecondary,
+    )
+
     FlowRow(
+        modifier = Modifier.selectableGroup(),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
@@ -1149,19 +1234,19 @@ private fun PushSubpage(
             val on = ch == selected
             Box(
                 modifier = Modifier
+                    .defaultMinSize(minHeight = GalleryMinTouchTarget)
                     .clip(CircleShape)
                     .background(if (on) GalleryColors.Ink else GalleryColors.Surface)
                     .border(1.dp, if (on) GalleryColors.Ink else GalleryColors.Border, CircleShape)
-                    .clickable { onSelect(ch) }
+                    .selectable(selected = on, role = Role.RadioButton) { onSelect(ch) }
                     .padding(horizontal = 14.dp, vertical = 9.dp),
             ) {
                 Text(
                     text = ch.label.substringBefore(" ("),
-                    style = MaterialTheme.typography.bodySmall.copy(
-                        fontSize = 13.sp,
+                    style = GalleryType.bodyS.copy(
                         fontWeight = if (on) FontWeight.SemiBold else FontWeight.Medium,
                     ),
-                    color = if (on) Color.White else GalleryColors.InkSecondary,
+                    color = if (on) GalleryColors.OnInk else GalleryColors.InkSecondary,
                 )
             }
         }
@@ -1175,21 +1260,11 @@ private fun PushSubpage(
             placeholder = selected.targetHint,
             visualTransformation = if (targetVisible) VisualTransformation.None else PasswordVisualTransformation(),
             trailing = {
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                        ) { targetVisible = !targetVisible }
-                        .padding(horizontal = 10.dp, vertical = 8.dp),
-                ) {
-                    Text(
-                        text = if (targetVisible) "隐藏" else "显示",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = GalleryColors.InkSecondary,
-                    )
-                }
+                GalleryVisibilityToggle(
+                    visible = targetVisible,
+                    onToggle = { targetVisible = !targetVisible },
+                    contentDescription = if (targetVisible) "隐藏推送目标" else "显示推送目标",
+                )
             },
         )
         val extraLabel = selected.extraLabel
@@ -1383,6 +1458,7 @@ private fun ExportMaintenanceSubpage(
 @Composable
 private fun AboutSubpage(
     state: MainUiState,
+    updateState: UpdateUiState,
     autoCheckUpdate: Boolean,
     onAutoCheckUpdateChange: (Boolean) -> Unit,
     mirrorPrefix: String,
@@ -1392,13 +1468,13 @@ private fun AboutSubpage(
     onOpenBrowser: () -> Unit,
 ) {
     var showMirror by remember { mutableStateOf(mirrorPrefix.isNotBlank()) }
-    val avail = state.availableUpdate
+    val avail = updateState.availableUpdate
 
     GallerySurface {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(18.dp),
+                .padding(GalleryCardPadding),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
@@ -1444,7 +1520,7 @@ private fun AboutSubpage(
     if (avail != null) {
         GallerySurface {
             Column(
-                modifier = Modifier.padding(18.dp),
+                modifier = Modifier.padding(GalleryCardPadding),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Text(
@@ -1458,7 +1534,7 @@ private fun AboutSubpage(
                     color = GalleryColors.InkSecondary,
                 )
                 GalleryButton(
-                    text = if (state.isDownloadingUpdate) "正在下载更新..." else "下载并安装 ${avail.tagName}",
+                    text = if (updateState.isDownloadingUpdate) "正在下载更新..." else "下载并安装 ${avail.tagName}",
                     onClick = onInstallAvailable,
                     variant = ButtonVariant.ACCENT,
                     modifier = Modifier.fillMaxWidth(),
@@ -1467,20 +1543,24 @@ private fun AboutSubpage(
         }
     }
 
-    if (!state.updateErrorMessage.isNullOrBlank()) {
-        GalleryInlineAlert(message = state.updateErrorMessage)
-    } else if (!state.updateStatusBanner.isNullOrBlank()) {
+    if (!updateState.updateErrorMessage.isNullOrBlank()) {
+        GalleryInlineAlert(
+            message = updateState.updateErrorMessage,
+            actionLabel = "重试",
+            onAction = onCheckNow,
+        )
+    } else if (!updateState.updateStatusBanner.isNullOrBlank()) {
         Text(
-            text = state.updateStatusBanner,
+            text = updateState.updateStatusBanner,
             style = MaterialTheme.typography.bodySmall,
             color = GalleryColors.InkSecondary,
         )
     }
 
     GalleryButton(
-        text = if (state.isCheckingUpdate) "正在检查..." else "检查更新",
+        text = if (updateState.isCheckingUpdate) "正在检查..." else "检查更新",
         onClick = onCheckNow,
-        loading = state.isCheckingUpdate,
+        loading = updateState.isCheckingUpdate,
         variant = if (avail == null) ButtonVariant.INK else ButtonVariant.SURFACE,
         modifier = Modifier.fillMaxWidth(),
     )
@@ -1531,17 +1611,19 @@ private fun InfoRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 18.dp, vertical = 14.dp),
+            .padding(horizontal = GalleryCardPadding, vertical = 14.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(text = label, style = MaterialTheme.typography.bodyMedium, color = GalleryColors.InkSecondary)
+        Text(text = label, style = GalleryType.bodyM, color = GalleryColors.InkSecondary)
         Text(
             text = value,
-            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium).tnum(),
+            style = GalleryType.bodyM.copy(fontWeight = FontWeight.Medium).tnum(),
             color = GalleryColors.Ink,
-            maxLines = 1,
+            maxLines = 2,
             overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.End,
+            modifier = Modifier.weight(1f, fill = false).padding(start = GallerySpacing.s12),
         )
     }
 }
@@ -1558,18 +1640,19 @@ private fun ToggleRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-            ) { onCheckedChange(!checked) }
-            .padding(horizontal = 18.dp, vertical = 14.dp),
+            .toggleable(
+                value = checked,
+                role = Role.Switch,
+                onValueChange = onCheckedChange,
+            )
+            .padding(horizontal = GalleryCardPadding, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         Column(modifier = Modifier.weight(1f)) {
-            Text(text = title, style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium), color = GalleryColors.Ink)
+            Text(text = title, style = GalleryType.bodyL.copy(fontWeight = FontWeight.Medium), color = GalleryColors.Ink)
             Spacer(modifier = Modifier.height(2.dp))
-            Text(text = meta, style = MaterialTheme.typography.bodySmall, color = GalleryColors.InkSecondary)
+            Text(text = meta, style = GalleryType.bodyS, color = GalleryColors.InkSecondary)
         }
         GallerySwitch(checked = checked, onCheckedChange = onCheckedChange)
     }
@@ -1586,18 +1669,17 @@ private fun CopyRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 12.dp),
+            .padding(start = GalleryCardPadding, end = GallerySpacing.s8, top = GallerySpacing.s12, bottom = GallerySpacing.s12),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(GallerySpacing.s8),
     ) {
         Column(modifier = Modifier.weight(1f)) {
-            Text(text = label, style = MaterialTheme.typography.labelMedium, color = GalleryColors.InkSecondary)
-            Spacer(modifier = Modifier.height(3.dp))
+            Text(text = label, style = GalleryType.labelM, color = GalleryColors.InkSecondary)
+            Spacer(modifier = Modifier.height(GallerySpacing.s4))
             SelectionContainer {
                 Text(
                     text = value.ifBlank { "未获取" },
-                    style = MaterialTheme.typography.bodySmall.copy(
-                        fontSize = 13.sp,
+                    style = GalleryType.bodyS.copy(
                         fontFamily = if (monospace) FontFamily.Monospace else FontFamily.SansSerif,
                     ).tnum(),
                     color = GalleryColors.Ink,
@@ -1612,7 +1694,7 @@ private fun CopyRow(
             onClick = onCopy,
             enabled = enabled,
             tint = GalleryColors.InkSecondary,
-            iconSize = 17.dp,
+            iconSize = 18.dp,
         )
     }
 }
@@ -1638,7 +1720,7 @@ private fun CollapsibleSection(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(text = title, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium), color = GalleryColors.Ink)
+            Text(text = title, style = GalleryType.bodyM.copy(fontWeight = FontWeight.Medium), color = GalleryColors.Ink)
             Icon(
                 imageVector = if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
                 contentDescription = null,
@@ -1717,4 +1799,54 @@ private fun buildSummaryText(state: MainUiState): String {
             }
         }
     }.trim()
+}
+
+/** 外观模式显示名称。 */
+private fun themeModeLabel(mode: ThemeMode): String = when (mode) {
+    ThemeMode.SYSTEM -> "跟随系统"
+    ThemeMode.LIGHT -> "浅色"
+    ThemeMode.DARK -> "深色"
+}
+
+@Composable
+private fun AppearanceSubpage(
+    themeMode: ThemeMode,
+    onThemeModeChange: (ThemeMode) -> Unit,
+) {
+    val labels = listOf("跟随系统", "浅色", "深色")
+    val selectedIndex = ThemeMode.entries.indexOf(themeMode).coerceAtLeast(0)
+
+    Text(
+        text = "选择应用外观。跟随系统会随手机深色模式自动切换，立即生效并保存。",
+        style = GalleryType.bodyS,
+        color = GalleryColors.InkSecondary,
+    )
+    GallerySegmentedControl(
+        items = labels,
+        selectedIndex = selectedIndex,
+        onSelect = { onThemeModeChange(ThemeMode.entries[it]) },
+        modifier = Modifier.fillMaxWidth(),
+    )
+    GallerySurface {
+        Column(
+            modifier = Modifier.padding(GalleryCardPadding),
+            verticalArrangement = Arrangement.spacedBy(GallerySpacing.s8),
+        ) {
+            Text(
+                text = "当前模式",
+                style = GalleryType.labelM,
+                color = GalleryColors.InkSecondary,
+            )
+            Text(
+                text = themeModeLabel(themeMode),
+                style = GalleryType.titleM,
+                color = GalleryColors.Ink,
+            )
+            Text(
+                text = "外观模式已集成现有 Gallery 设计 token：纯白/墨黑表面与领克橙强调色会在深色下自动切换为对应的暗色阶。",
+                style = GalleryType.bodyS,
+                color = GalleryColors.InkSecondary,
+            )
+        }
+    }
 }
