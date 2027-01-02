@@ -87,9 +87,17 @@ import com.lynkco.assistant.data.CouponCenterItem
 import com.lynkco.assistant.data.DashboardData
 import com.lynkco.assistant.data.GeetestResult
 import com.lynkco.assistant.data.LynkCoSession
+import com.lynkco.assistant.data.PowertrainKind
 import com.lynkco.assistant.data.SignAttemptLog
 import com.lynkco.assistant.data.VehicleInfo
 import com.lynkco.assistant.data.VehicleStatus
+import com.lynkco.assistant.data.cleanMetricValue
+import com.lynkco.assistant.data.formatMetricPercent
+import com.lynkco.assistant.data.formatMetricWithUnit
+import com.lynkco.assistant.data.fuelOrCombinedRangeKm
+import com.lynkco.assistant.data.isInChinaBounds
+import com.lynkco.assistant.data.resolvePowertrainKind
+import com.lynkco.assistant.data.resolveVehicleGeoPoint
 import com.lynkco.assistant.ui.components.AutoSizeText
 import com.lynkco.assistant.ui.components.ButtonVariant
 import com.lynkco.assistant.ui.components.GalleryBottomSheet
@@ -1162,97 +1170,140 @@ private fun VehicleGalleryUnit(
                 }
 
                 if (st != null) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.Bottom,
-                    ) {
-                        Column {
-                            Text(
-                                text = "剩余续航",
-                                style = GalleryType.labelM,
-                                color = GalleryColors.InkSecondary,
-                            )
-                            Spacer(modifier = Modifier.height(GallerySpacing.s4))
-                            Row(verticalAlignment = Alignment.Bottom) {
-                                AutoSizeText(
-                                    text = st.distanceToEmptyKm.ifBlank { "--" },
-                                    style = GalleryType.hero,
-                                    color = GalleryColors.Ink,
-                                    minFontSize = 28.sp,
-                                    modifier = Modifier.weight(1f, fill = false),
+                    val powertrain = resolvePowertrainKind(veh.engineType, st)
+                    when (powertrain) {
+                        PowertrainKind.HYBRID -> {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.Bottom,
+                            ) {
+                                RangeHeroBlock(
+                                    label = "纯电续航",
+                                    value = cleanMetricValue(st.electricDistanceToEmptyKm).ifEmpty { "—" },
+                                    modifier = Modifier.weight(1f),
                                 )
-                                Text(
-                                    text = "km",
-                                    style = GalleryType.bodyL.copy(fontWeight = FontWeight.Medium),
-                                    color = GalleryColors.InkSecondary,
-                                    modifier = Modifier.padding(start = GallerySpacing.s4, bottom = GallerySpacing.s8),
-                                )
+                                Column(
+                                    horizontalAlignment = Alignment.End,
+                                    modifier = Modifier.padding(bottom = GallerySpacing.s4),
+                                ) {
+                                    Text("综合/燃油续航", style = GalleryType.labelM, color = GalleryColors.InkSecondary)
+                                    Spacer(modifier = Modifier.height(GallerySpacing.s4))
+                                    Row(verticalAlignment = Alignment.Bottom) {
+                                        AutoSizeText(
+                                            text = fuelOrCombinedRangeKm(st),
+                                            style = GalleryType.numL,
+                                            color = GalleryColors.Ink,
+                                            modifier = Modifier.weight(1f, fill = false),
+                                        )
+                                        Text(
+                                            text = "km",
+                                            style = GalleryType.bodyS,
+                                            color = GalleryColors.InkSecondary,
+                                            modifier = Modifier.padding(start = GallerySpacing.s4, bottom = 2.dp),
+                                        )
+                                    }
+                                }
                             }
-                        }
-                        Column(
-                            horizontalAlignment = Alignment.End,
-                            modifier = Modifier.padding(bottom = GallerySpacing.s4),
-                        ) {
-                            Text(
-                                text = "平均油耗",
-                                style = GalleryType.labelM,
-                                color = GalleryColors.InkSecondary,
-                            )
-                            Spacer(modifier = Modifier.height(GallerySpacing.s4))
-                            Row(verticalAlignment = Alignment.Bottom) {
-                                AutoSizeText(
-                                    text = st.aveFuelConsumption.ifBlank { "--" },
-                                    style = GalleryType.numL,
-                                    color = GalleryColors.Ink,
-                                    modifier = Modifier.weight(1f, fill = false),
-                                )
-                                Text(
-                                    text = "L",
-                                    style = GalleryType.bodyS,
-                                    color = GalleryColors.InkSecondary,
-                                    modifier = Modifier.padding(start = GallerySpacing.s4, bottom = 2.dp),
-                                )
-                            }
-                        }
-                    }
 
-                    // Linear fuel bar
-                    val fuelInt = st.fuelLevelPct.toDoubleOrNull()?.toInt()?.coerceIn(0, 100)
-                    val lowFuel = fuelInt != null && fuelInt <= 20
-                    Column(verticalArrangement = Arrangement.spacedBy(GallerySpacing.s8)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                        ) {
-                            Text("燃油液位", style = GalleryType.bodyS, color = GalleryColors.InkSecondary)
-                            Text(
-                                text = if (fuelInt != null) "$fuelInt%" else "${st.fuelLevelPct}%",
-                                style = GalleryType.bodyS.copy(fontWeight = FontWeight.SemiBold).tnum(),
-                                color = GalleryColors.Ink,
+                            EnergyLevelBar(
+                                label = "动力电池电量",
+                                rawPercent = st.stateOfChargePct,
+                                lowHint = "电量偏低，建议及时充电",
                             )
-                        }
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(6.dp)
-                                .clip(CircleShape)
-                                .background(GalleryColors.Track),
-                        ) {
-                            val ratio = ((fuelInt ?: 0) / 100f).coerceIn(0f, 1f)
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth(ratio)
-                                    .height(6.dp)
-                                    .clip(CircleShape)
-                                    .background(if (lowFuel) GalleryColors.Accent else GalleryColors.Ink),
+                            EnergyLevelBar(
+                                label = "燃油液位",
+                                rawPercent = st.fuelLevelPct,
+                                lowHint = "油量偏低，建议顺路补能",
                             )
+
+                            if (cleanMetricValue(st.averPowerConsumption).isNotEmpty() ||
+                                cleanMetricValue(st.aveFuelConsumption).isNotEmpty()
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(GallerySpacing.s12),
+                                ) {
+                                    if (cleanMetricValue(st.averPowerConsumption).isNotEmpty()) {
+                                        SpecCell(
+                                            label = "平均电耗",
+                                            value = formatMetricWithUnit(st.averPowerConsumption, "kWh/100km"),
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                    }
+                                    if (cleanMetricValue(st.aveFuelConsumption).isNotEmpty()) {
+                                        SpecCell(
+                                            label = "平均油耗",
+                                            value = formatMetricWithUnit(st.aveFuelConsumption, "L/100km"),
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                    }
+                                }
+                            }
                         }
-                        if (lowFuel) {
-                            Text(
-                                text = "油量偏低，建议顺路补能",
-                                style = GalleryType.labelM,
-                                color = GalleryColors.Accent,
+
+                        PowertrainKind.BEV -> {
+                            RangeHeroBlock(
+                                label = "纯电续航",
+                                value = cleanMetricValue(st.electricDistanceToEmptyKm)
+                                    .ifEmpty { cleanMetricValue(st.distanceToEmptyKm).ifEmpty { "—" } },
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            EnergyLevelBar(
+                                label = "动力电池电量",
+                                rawPercent = st.stateOfChargePct,
+                                lowHint = "电量偏低，建议及时充电",
+                            )
+                            if (cleanMetricValue(st.averPowerConsumption).isNotEmpty()) {
+                                SpecCell(
+                                    label = "平均电耗",
+                                    value = formatMetricWithUnit(st.averPowerConsumption, "kWh/100km"),
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            }
+                        }
+
+                        PowertrainKind.ICE -> {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.Bottom,
+                            ) {
+                                RangeHeroBlock(
+                                    label = "剩余续航",
+                                    value = cleanMetricValue(st.distanceToEmptyKm).ifBlank { "--" },
+                                    modifier = Modifier.weight(1f),
+                                )
+                                Column(
+                                    horizontalAlignment = Alignment.End,
+                                    modifier = Modifier.padding(bottom = GallerySpacing.s4),
+                                ) {
+                                    Text(
+                                        text = "平均油耗",
+                                        style = GalleryType.labelM,
+                                        color = GalleryColors.InkSecondary,
+                                    )
+                                    Spacer(modifier = Modifier.height(GallerySpacing.s4))
+                                    Row(verticalAlignment = Alignment.Bottom) {
+                                        AutoSizeText(
+                                            text = st.aveFuelConsumption.ifBlank { "--" },
+                                            style = GalleryType.numL,
+                                            color = GalleryColors.Ink,
+                                            modifier = Modifier.weight(1f, fill = false),
+                                        )
+                                        Text(
+                                            text = "L",
+                                            style = GalleryType.bodyS,
+                                            color = GalleryColors.InkSecondary,
+                                            modifier = Modifier.padding(start = GallerySpacing.s4, bottom = 2.dp),
+                                        )
+                                    }
+                                }
+                            }
+                            EnergyLevelBar(
+                                label = "燃油液位",
+                                rawPercent = st.fuelLevelPct,
+                                lowHint = "油量偏低，建议顺路补能",
                             )
                         }
                     }
@@ -1371,18 +1422,18 @@ private fun VehicleGalleryUnit(
                             }
                         }
 
-                        val hasCoord = st.latitude != null && st.longitude != null
+                        val mapPoint = resolveVehicleGeoPoint(st.latitude, st.longitude, st.marsCoordinates)
                         val hasExpire = session.gricExpireAt > 0L
-                        if (hasCoord || hasExpire || refreshedAt.isNotBlank()) {
+                        if (mapPoint != null || hasExpire || refreshedAt.isNotBlank()) {
                             GalleryHairline()
                             Column(verticalArrangement = Arrangement.spacedBy(GallerySpacing.s4)) {
-                                if (hasCoord) {
+                                if (mapPoint != null) {
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         verticalAlignment = Alignment.CenterVertically,
                                     ) {
                                         Text(
-                                            text = "车辆定位：%.4f, %.4f".format(st.latitude, st.longitude),
+                                            text = "车辆定位：%.5f, %.5f".format(mapPoint.latitude, mapPoint.longitude),
                                             style = GalleryType.bodyS.tnum(),
                                             color = GalleryColors.InkSecondary,
                                             modifier = Modifier.weight(1f),
@@ -1392,7 +1443,7 @@ private fun VehicleGalleryUnit(
                                                 .defaultMinSize(minWidth = 48.dp, minHeight = GalleryMinTouchTarget)
                                                 .clip(RoundedCornerShape(8.dp))
                                                 .clickable(role = Role.Button, onClickLabel = "打开地图") {
-                                                    openMapIntent(context, st.latitude, st.longitude)
+                                                    openMapIntent(context, mapPoint.latitude, mapPoint.longitude)
                                                 },
                                             contentAlignment = Alignment.Center,
                                         ) {
@@ -1403,6 +1454,13 @@ private fun VehicleGalleryUnit(
                                             )
                                         }
                                     }
+                                }
+                                if (mapPoint != null && !st.posCanBeTrusted) {
+                                    Text(
+                                        text = "位置可信度较低，可能为车辆最后上报的历史位置",
+                                        style = GalleryType.labelM,
+                                        color = GalleryColors.Accent,
+                                    )
                                 }
                                 if (refreshedAt.isNotBlank()) {
                                     Text(
@@ -1423,6 +1481,76 @@ private fun VehicleGalleryUnit(
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun RangeHeroBlock(
+    label: String,
+    value: String,
+    modifier: Modifier = Modifier,
+) {
+    Column(modifier = modifier) {
+        Text(text = label, style = GalleryType.labelM, color = GalleryColors.InkSecondary)
+        Spacer(modifier = Modifier.height(GallerySpacing.s4))
+        Row(verticalAlignment = Alignment.Bottom) {
+            AutoSizeText(
+                text = value,
+                style = GalleryType.hero,
+                color = GalleryColors.Ink,
+                minFontSize = 28.sp,
+                modifier = Modifier.weight(1f, fill = false),
+            )
+            Text(
+                text = "km",
+                style = GalleryType.bodyL.copy(fontWeight = FontWeight.Medium),
+                color = GalleryColors.InkSecondary,
+                modifier = Modifier.padding(start = GallerySpacing.s4, bottom = GallerySpacing.s8),
+            )
+        }
+    }
+}
+
+@Composable
+private fun EnergyLevelBar(
+    label: String,
+    rawPercent: String,
+    lowHint: String,
+) {
+    val clean = cleanMetricValue(rawPercent).removeSuffix("%").trim()
+    val pctInt = clean.toDoubleOrNull()?.toInt()?.coerceIn(0, 100)
+    val low = pctInt != null && pctInt <= 20
+    Column(verticalArrangement = Arrangement.spacedBy(GallerySpacing.s8)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(label, style = GalleryType.bodyS, color = GalleryColors.InkSecondary)
+            Text(
+                text = if (pctInt != null) "$pctInt%" else formatMetricPercent(rawPercent),
+                style = GalleryType.bodyS.copy(fontWeight = FontWeight.SemiBold).tnum(),
+                color = GalleryColors.Ink,
+            )
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(6.dp)
+                .clip(CircleShape)
+                .background(GalleryColors.Track),
+        ) {
+            val ratio = ((pctInt ?: 0) / 100f).coerceIn(0f, 1f)
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(ratio)
+                    .height(6.dp)
+                    .clip(CircleShape)
+                    .background(if (low) GalleryColors.Accent else GalleryColors.Ink),
+            )
+        }
+        if (low) {
+            Text(text = lowHint, style = GalleryType.labelM, color = GalleryColors.Accent)
         }
     }
 }
@@ -2278,24 +2406,41 @@ private fun isMissedDate(
 }
 
 /** 引擎状态原始码（0/1 等）映射；未知值保留原始文本回退。 */
-internal fun formatEngineStatus(raw: String): String = when (raw.trim()) {
-    "", "-" -> "—"
-    "0" -> "已熄火"
-    "1" -> "运行中"
+/**
+ * 引擎状态：官方 VehicleLockControlFragment 以 "0" == engineStatus 判定已启动，
+ * 即 0 = 运行中、1 = 已熄火/未启动；兼容旧协议枚举字符串。
+ */
+internal fun formatEngineStatus(raw: String): String = when (raw.trim().lowercase()) {
+    "", "-", "null" -> "—"
+    "0", "engine_running" -> "运行中"
+    "1", "engine_stopped", "engine_off" -> "已熄火"
     else -> raw.trim()
 }
 
-/** 车内温度：去掉已有单位后统一追加 °C；占位符原样显示为 —。 */
+/**
+ * 车内温度：-40℃ 是车端温度传感器未上报/休眠时的默认哨兵值（非真实温度），
+ * 超出合理区间 (-39, 80] 或占位符一律显示 —。
+ */
 internal fun formatInteriorTemp(raw: String): String {
     val value = raw.trim().removeSuffix("°C").removeSuffix("℃").trim()
-    if (value.isBlank() || value == "-") return "—"
-    return "$value°C"
+    val num = value.toDoubleOrNull() ?: return "—"
+    if (num.isNaN() || num <= -39.0 || num > 80.0) return "—"
+    val text = if (num % 1.0 == 0.0) num.toInt().toString() else num.toString()
+    return "$text°C"
 }
 
+/** 传入坐标统一为 GCJ-02（境内已纠偏），跳转时告知地图 App 坐标系，避免二次偏移。 */
 private fun openMapIntent(context: Context, lat: Double, lng: Double) {
-    val uri = Uri.parse("geo:$lat,$lng?q=$lat,$lng")
-    val ok = runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, uri)) }.isSuccess
-    if (!ok) {
+    val candidates = mutableListOf<Uri>()
+    if (isInChinaBounds(lat, lng)) {
+        candidates += Uri.parse("androidamap://viewMap?sourceApplication=lynkco&poiname=%E8%BD%A6%E8%BE%86%E4%BD%8D%E7%BD%AE&lat=$lat&lon=$lng&dev=0")
+        candidates += Uri.parse("baidumap://map/marker?location=$lat,$lng&title=%E8%BD%A6%E8%BE%86%E4%BD%8D%E7%BD%AE&coord_type=gcj02&src=lynkco.assistant")
+    }
+    candidates += Uri.parse("geo:$lat,$lng?q=$lat,$lng")
+    val opened = candidates.any { uri ->
+        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, uri)) }.isSuccess
+    }
+    if (!opened) {
         Toast.makeText(context, "未找到地图应用，位置：$lat, $lng", Toast.LENGTH_SHORT).show()
     }
 }

@@ -334,6 +334,7 @@ data class VehicleInfo(
     val skuImg: String,
     val tboxId: String = "",
     val iccid: String = "",
+    val engineType: String = "",
 )
 
 @Immutable
@@ -357,6 +358,12 @@ data class VehicleStatus(
     val alarmsUnread: Int,
     val remindsUnread: Int,
     val totalUnread: Int,
+    val electricDistanceToEmptyKm: String = "",
+    val stateOfChargePct: String = "",
+    val combinedDistanceToEmptyKm: String = "",
+    val averPowerConsumption: String = "",
+    val marsCoordinates: Boolean = false,
+    val posCanBeTrusted: Boolean = true,
 )
 
 @Immutable

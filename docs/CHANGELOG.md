@@ -2,6 +2,22 @@
 
 本项目遵循语义化版本号；每次修改 `lynkco-app/app/build.gradle.kts` 中的 `versionName` 并推送至 `main` 时，GitHub Actions 会自动提取本文件中对应版本的详细中文说明并发布到 GitHub Releases。
 
+## [1.3.12] - 2027-01-02
+
+### 🐛 缺陷修复
+- **混动车型纯电续航不显示**：此前只解析 `basic.distanceToEmpty` 与 `fuelLevel`，未读取 `electricVehicleStatus`。现按官方模型解析纯电续航 `distanceToEmptyOnBatteryOnly`（备用 `bigdataVehicleStatus.distanceToEmptyOnBatteryOnly`，有效区间 0~999km）、动力电池电量（优先 `chargeLevel`，退回 `stateOfCharge` / `meterDisplaySoc`，有效区间 0~100%）、综合续航 `basic.combinedDistanceToEmpty` 与平均电耗 `averPowerConsumption`。
+- **引擎状态显示反了**：此前误将 `1` 映射为运行中、`0` 映射为已熄火。按官方 `VehicleLockControlFragment` 口径修正为 `0`（及 `engine_running`）显示「运行中」、`1`（及 `engine_stopped` / `engine_off`）显示「已熄火」。
+- **车内温度显示 -40℃**：`-40.0` 为车端休眠/传感器未上报时的默认哨兵值，非真实温度。现对 `≤ -39℃` 或 `> 80℃` 及占位符统一显示 `—`，正常温度去除多余小数零后显示。
+- **车辆定位偏移数百米**：接口在 `position.marsCoordinates=false` 时返回 WGS-84 原始 GPS 坐标，直接上图会被国内地图再次按 GCJ-02 解释。现按官方口径处理（`>1000` 按毫角秒除以 `3600000` 还原；`marsCoordinates=true` 原样使用；`false` 转 GCJ-02；境外不偏移），过滤 `(0,0)`/无效坐标，并在 `posCanBeTrusted=false` 时提示位置可信度较低。
+
+### 🎨 车辆页展示
+- **按动力类型区分卡片**：混动车型并排展示纯电续航与综合/燃油续航，下方展示动力电池电量条、燃油液位条、平均电耗与平均油耗；纯电车型展示纯电续航、动力电池电量与平均电耗；燃油车型保持原有剩余续航、平均油耗与燃油液位不变。
+- **地图跳转防二次偏移**：已纠偏坐标依次尝试高德 URI（`dev=0` 声明已是国测局坐标）、百度 URI（`coord_type=gcj02` 由百度自行转 BD-09），最后回退系统 `geo:`；定位坐标精度提升至小数点后 5 位。
+- **接口容错**：`favorite-vehicles` 补传 `engineType` 辅助判定动力类型（缺失时按电驱遥测与油量兜底），新增 `-` / `null` 占位值清洗与数值范围校验。
+
+### 🧪 测试
+- 新增 `VehicleEnergyTest`、`VehicleLocationTest` 并扩充 `UiFormattingTest`，共 41 项单元测试全部通过，`lintDebug` 通过。
+
 ## [1.3.11] - 2026-12-28
 
 ### 🎨 界面与排版

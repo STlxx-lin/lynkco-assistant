@@ -449,7 +449,9 @@
 - **实测返回字段 (`data`)**：
   - `updateTime`：车况上报毫秒时间戳
   - `runningStatus`：`fuelLevel`（剩余油量%）、`aveFuelConsumption`（平均油耗）、`avgSpeed`、`engineCoolantTemperature`（冷却液温度）、`engineOilPressureWarning`、`tripMeter1`、`tripMeter2`
-  - `basic`：`distanceToEmpty`（续航里程 km）、`engineStatus`、`speed`、`journalLogState`、`position`（`latitude`, `longitude`, `posCanBeTrusted`, `carLocatorStatUploadEn`, `marsCoordinates`）
+  - `basic`：`distanceToEmpty`（续航里程 km）、`engineStatus`、`speed`、`journalLogState`、`position`（`latitude`, `longitude`, `posCanBeTrusted`, `carLocatorStatUploadEn`, `marsCoordinates`）（注意：`engineStatus` 官方口径 `"0"`=运行中、`"1"`=已熄火；`position.marsCoordinates` 为 `"true"` 表示已是 GCJ-02，`"false"` 表示 WGS-84 原始 GPS 需转 GCJ-02）
+  - `electricVehicleStatus`（混动/纯电）：`distanceToEmptyOnBatteryOnly`（纯电续航 km，官方有效区间 0~999）、`chargeLevel`（动力电池电量 %，官方优先显示字段）、`stateOfCharge`、`averPowerConsumption`（平均电耗 kWh/100km）
+  - `bigdataVehicleStatus`（备用电驱数据）：`distanceToEmptyOnBatteryOnly`、`meterDisplaySoc`
   - `additionalMaintenanceStatus`：`odometer`（总里程 km）、`voltage`（蓄电池电压 V）、`daysToService`、`distanceToService`、`washerFluidLevelStatus`、四轮胎压（`tyreStatusDriver`, `tyreStatusPassenger`, `tyreStatusDriverRear`, `tyreStatusPassengerRear`）及四轮胎压告警（`tyrePreWarning*`）
   - `drivingSafetyStatus`：四门开关（`doorOpenStatus*`）、四门锁（`doorLockStatus*`）、机盖（`engineHoodOpenStatus`）、后备箱（`trunkOpenStatus`, `trunkLockStatus`）、电子手刹（`electricParkBrakeStatus`）
   - `climateStatus`：`interiorTemp`、车窗位置（`winPosDriver`, `winPosPassenger`, `winPosDriverRear`, `winPosPassengerRear`）、天窗（`sunroofOpenStatus`, `sunroofPos`）、座椅加热（`drvHeatLv`, `passHeatLv`, `rlHeatLv`, `rrHeatLv`）、`preClimateActive`、`airCleanSts`

@@ -16,19 +16,28 @@ class UiFormattingTest {
     }
 
     @Test
-    fun `engine status maps known codes and keeps raw fallback`() {
-        assertEquals("运行中", formatEngineStatus("1"))
-        assertEquals("已熄火", formatEngineStatus("0"))
+    fun `engine status treats 0 as running and 1 as stopped per official client`() {
+        assertEquals("运行中", formatEngineStatus("0"))
+        assertEquals("已熄火", formatEngineStatus("1"))
+        assertEquals("运行中", formatEngineStatus("engine_running"))
+        assertEquals("已熄火", formatEngineStatus("ENGINE_STOPPED"))
         assertEquals("—", formatEngineStatus("-"))
         assertEquals("—", formatEngineStatus(""))
         assertEquals("2", formatEngineStatus("2"))
     }
 
     @Test
-    fun `interior temp normalizes units`() {
+    fun `interior temp normalizes units and filters minus 40 sentinel`() {
         assertEquals("26°C", formatInteriorTemp("26"))
+        assertEquals("26°C", formatInteriorTemp("26.0"))
         assertEquals("26°C", formatInteriorTemp("26℃"))
         assertEquals("26°C", formatInteriorTemp("26°C"))
+        assertEquals("26.5°C", formatInteriorTemp("26.5"))
+        assertEquals("-5°C", formatInteriorTemp("-5"))
+        assertEquals("—", formatInteriorTemp("-40.0"))
+        assertEquals("—", formatInteriorTemp("-40"))
+        assertEquals("—", formatInteriorTemp("-45"))
+        assertEquals("—", formatInteriorTemp("85"))
         assertEquals("—", formatInteriorTemp("-"))
         assertEquals("—", formatInteriorTemp(" "))
     }

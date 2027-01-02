@@ -20,6 +20,7 @@ import com.lynkco.assistant.data.TaskActionResult
 import com.lynkco.assistant.data.UserProfile
 import com.lynkco.assistant.data.VehicleInfo
 import com.lynkco.assistant.data.VehicleStatus
+import com.lynkco.assistant.data.cleanMetricValue
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -1597,6 +1598,7 @@ class LynkCoApiClient(
                         tspPlatform = vObj.optInt("tspPlatform", 2),
                         colorName = vObj.optString("colorName"),
                         skuImg = vObj.optString("skuImg"),
+                        engineType = vObj.optString("engineType"),
                     )
                     if (baseVeh.vin.isBlank()) continue
 
@@ -1640,44 +1642,68 @@ class LynkCoApiClient(
         )
     }
 
-    private fun parseVehicleStatus(st: JSONObject?, msg: JSONObject?): VehicleStatus? {
-        if (st == null) return null
-        val running = st.optJSONObject("runningStatus") ?: JSONObject()
-        val basic = st.optJSONObject("basic") ?: JSONObject()
-        val pos = basic.optJSONObject("position")
-        val maint = st.optJSONObject("additionalMaintenanceStatus") ?: JSONObject()
-        val safety = st.optJSONObject("drivingSafetyStatus") ?: JSONObject()
-        val climate = st.optJSONObject("climateStatus") ?: JSONObject()
-
-        val allLocked = safety.optString("doorLockStatusDriver") == "1" &&
-            safety.optString("doorLockStatusPassenger") == "1" &&
-            safety.optString("doorLockStatusDriverRear") == "1" &&
-            safety.optString("doorLockStatusPassengerRear") == "1"
-
-        return VehicleStatus(
-            updateTimeMs = st.optString("updateTime").toLongOrNull() ?: 0L,
-            fuelLevelPct = running.optString("fuelLevel", "-"),
-            distanceToEmptyKm = basic.optString("distanceToEmpty", "-"),
-            odometerKm = maint.optString("odometer", "-"),
-            aveFuelConsumption = running.optString("aveFuelConsumption", "-"),
-            batteryVoltage = maint.optString("voltage", "-"),
-            engineStatus = basic.optString("engineStatus", "-"),
-            interiorTemp = climate.optString("interiorTemp", "-"),
-            tyreDriver = maint.optString("tyreStatusDriver", "-"),
-            tyrePassenger = maint.optString("tyreStatusPassenger", "-"),
-            tyreDriverRear = maint.optString("tyreStatusDriverRear", "-"),
-            tyrePassengerRear = maint.optString("tyreStatusPassengerRear", "-"),
-            doorLockAllClosed = allLocked,
-            parkBrakeOn = safety.optString("electricParkBrakeStatus") == "1",
-            latitude = pos?.optDouble("latitude")?.takeIf { !it.isNaN() },
-            longitude = pos?.optDouble("longitude")?.takeIf { !it.isNaN() },
-            alarmsUnread = msg?.optInt("alarmsUnreadTotal", 0) ?: 0,
-            remindsUnread = msg?.optInt("remindUnreadTotal", 0) ?: 0,
-            totalUnread = msg?.optInt("unreadTotal", 0) ?: 0,
-        )
-    }
-
     companion object {
+        private fun firstValidMetric(vararg candidates: String?, predicate: (Double) -> Boolean): String {
+            for (raw in candidates) {
+                val cleaned = cleanMetricValue(raw).removeSuffix("%").trim()
+                val num = cleaned.toDoubleOrNull() ?: continue
+                if (!num.isNaN() && predicate(num)) return cleaned
+            }
+            return ""
+        }
+
+        internal fun parseVehicleStatus(st: JSONObject?, msg: JSONObject?): VehicleStatus? {
+            if (st == null) return null
+            val running = st.optJSONObject("runningStatus") ?: JSONObject()
+            val basic = st.optJSONObject("basic") ?: JSONObject()
+            val pos = basic.optJSONObject("position")
+            val maint = st.optJSONObject("additionalMaintenanceStatus") ?: JSONObject()
+            val safety = st.optJSONObject("drivingSafetyStatus") ?: JSONObject()
+            val climate = st.optJSONObject("climateStatus") ?: JSONObject()
+            val electric = st.optJSONObject("electricVehicleStatus")
+            val bigdata = st.optJSONObject("bigdataVehicleStatus")
+
+            val allLocked = safety.optString("doorLockStatusDriver") == "1" &&
+                safety.optString("doorLockStatusPassenger") == "1" &&
+                safety.optString("doorLockStatusDriverRear") == "1" &&
+                safety.optString("doorLockStatusPassengerRear") == "1"
+
+            return VehicleStatus(
+                updateTimeMs = st.optString("updateTime").toLongOrNull() ?: 0L,
+                fuelLevelPct = cleanMetricValue(running.optString("fuelLevel")).ifEmpty { "-" },
+                distanceToEmptyKm = cleanMetricValue(basic.optString("distanceToEmpty")).ifEmpty { "-" },
+                electricDistanceToEmptyKm = firstValidMetric(
+                    electric?.optString("distanceToEmptyOnBatteryOnly"),
+                    bigdata?.optString("distanceToEmptyOnBatteryOnly"),
+                ) { it in 0.0..999.0 },
+                stateOfChargePct = firstValidMetric(
+                    electric?.optString("chargeLevel"),
+                    electric?.optString("stateOfCharge"),
+                    bigdata?.optString("meterDisplaySoc"),
+                ) { it in 0.0..100.0 },
+                combinedDistanceToEmptyKm = cleanMetricValue(basic.optString("combinedDistanceToEmpty")),
+                averPowerConsumption = cleanMetricValue(electric?.optString("averPowerConsumption")),
+                odometerKm = maint.optString("odometer", "-"),
+                aveFuelConsumption = running.optString("aveFuelConsumption", "-"),
+                batteryVoltage = maint.optString("voltage", "-"),
+                engineStatus = basic.optString("engineStatus", "-"),
+                interiorTemp = climate.optString("interiorTemp", "-"),
+                tyreDriver = maint.optString("tyreStatusDriver", "-"),
+                tyrePassenger = maint.optString("tyreStatusPassenger", "-"),
+                tyreDriverRear = maint.optString("tyreStatusDriverRear", "-"),
+                tyrePassengerRear = maint.optString("tyreStatusPassengerRear", "-"),
+                doorLockAllClosed = allLocked,
+                parkBrakeOn = safety.optString("electricParkBrakeStatus") == "1",
+                latitude = pos?.optDouble("latitude")?.takeIf { !it.isNaN() },
+                longitude = pos?.optDouble("longitude")?.takeIf { !it.isNaN() },
+                marsCoordinates = pos?.optString("marsCoordinates")?.trim()?.toBooleanStrictOrNull() ?: false,
+                posCanBeTrusted = pos?.optString("posCanBeTrusted")?.trim()?.toBooleanStrictOrNull() ?: true,
+                alarmsUnread = msg?.optInt("alarmsUnreadTotal", 0) ?: 0,
+                remindsUnread = msg?.optInt("remindUnreadTotal", 0) ?: 0,
+                totalUnread = msg?.optInt("unreadTotal", 0) ?: 0,
+            )
+        }
+
         const val HOST_APP_SERVICES = "https://app-services.lynkco.com.cn"
         const val HOST_API_GW_TOC = "https://app-api-gw-toc.lynkco.com"
         const val GRIC_HOST_AUTH = "https://gric-api.geely.com"
